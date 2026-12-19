@@ -90,3 +90,169 @@ def tighten_to_foreground(image: np.ndarray) -> np.ndarray | None:
     if sprite_bounds is None:
         return None
     return crop(image, sprite_bounds)
+
+
+@dataclass(frozen=True)
+class TemplateMatch:
+    box: PixelBox
+    confidence: float
+
+
+@dataclass(frozen=True)
+class CalibrationResult:
+    dino_box: PixelBox
+    pixels_per_game_unit: float
+    ground_baseline_y_pixels: int
+    scan_area: PixelBox
+    match_confidence: float
+
+
+def load_template(template_path: str = config.DINO_TEMPLATE_PATH) -> np.ndarray:
+    template = cv2.imread(template_path, cv2.IMREAD_GRAYSCALE)
+    if template is None:
+        raise FileNotFoundError(f"Dino template not found at {template_path}. Run capture_template.py first.")
+    return template
+
+
+def list_geometric_steps(start: float, stop: float, step_ratio: float) -> list[float]:
+    steps = []
+    value = start
+    while value <= stop:
+        steps.append(value)
+        value *= step_ratio
+    return steps
+
+
+def resize_by_factor(image: np.ndarray, resize_factor: float) -> np.ndarray:
+    if resize_factor == 1.0:
+        return image
+    interpolation = cv2.INTER_AREA if resize_factor < 1.0 else cv2.INTER_LINEAR
+    return cv2.resize(image, None, fx=resize_factor, fy=resize_factor, interpolation=interpolation)
+
+
+def resize_template_to_scale(template: np.ndarray, template_pixels_per_game_unit: float, target_pixels_per_game_unit: float) -> np.ndarray:
+    resize_factor = target_pixels_per_game_unit / template_pixels_per_game_unit
+    target_height_pixels = max(1, round(template.shape[0] * resize_factor))
+    target_width_pixels = max(1, round(template.shape[1] * resize_factor))
+    interpolation = cv2.INTER_AREA if resize_factor < 1.0 else cv2.INTER_LINEAR
+    return cv2.resize(template, (target_width_pixels, target_height_pixels), interpolation=interpolation)
+
+
+def find_best_match(gray_image: np.ndarray, gray_template: np.ndarray) -> TemplateMatch | None:
+    template_height_pixels, template_width_pixels = gray_template.shape
+    if template_height_pixels > gray_image.shape[0] or template_width_pixels > gray_image.shape[1]:
+        return None
+    if float(gray_template.std()) == 0.0:
+        return None
+    correlation = cv2.matchTemplate(gray_image, gray_template, cv2.TM_CCOEFF_NORMED)
+    match_strength = np.abs(np.nan_to_num(correlation, nan=0.0, posinf=0.0, neginf=0.0))
+    match_strength[match_strength > 1.0] = 0.0
+    _, best_strength, _, best_location = cv2.minMaxLoc(match_strength)
+    return TemplateMatch(
+        box=PixelBox(left=best_location[0], top=best_location[1], width=template_width_pixels, height=template_height_pixels),
+        confidence=float(best_strength),
+    )
+
+
+def scale_box(box: PixelBox, scale_factor: float) -> PixelBox:
+    return PixelBox(
+        left=round(box.left * scale_factor),
+        top=round(box.top * scale_factor),
+        width=round(box.width * scale_factor),
+        height=round(box.height * scale_factor),
+    )
+
+
+def search_coarse_scale(gray_frame: np.ndarray, template: np.ndarray, template_pixels_per_game_unit: float, pixels_per_game_unit: float) -> TemplateMatch | None:
+    dino_height_pixels = pixels_per_game_unit * config.STANDING_DINO_HEIGHT_GAME_UNITS
+    frame_resize_factor = min(1.0, config.COARSE_SEARCH_DINO_HEIGHT_PIXELS / dino_height_pixels)
+    reduced_frame = resize_by_factor(gray_frame, frame_resize_factor)
+    reduced_template = resize_template_to_scale(template, template_pixels_per_game_unit, pixels_per_game_unit * frame_resize_factor)
+    reduced_match = find_best_match(reduced_frame, reduced_template)
+    if reduced_match is None:
+        return None
+    return TemplateMatch(box=scale_box(reduced_match.box, 1.0 / frame_resize_factor), confidence=reduced_match.confidence)
+
+
+def search_all_coarse_scales(gray_frame: np.ndarray, template: np.ndarray, template_pixels_per_game_unit: float) -> tuple[float, TemplateMatch] | None:
+    best_scale_and_match: tuple[float, TemplateMatch] | None = None
+    candidate_scales = list_geometric_steps(
+        config.MINIMUM_PIXELS_PER_GAME_UNIT, config.MAXIMUM_PIXELS_PER_GAME_UNIT, config.COARSE_SCALE_STEP_RATIO
+    )
+    for pixels_per_game_unit in candidate_scales:
+        match = search_coarse_scale(gray_frame, template, template_pixels_per_game_unit, pixels_per_game_unit)
+        if match is None:
+            continue
+        if best_scale_and_match is None or match.confidence > best_scale_and_match[1].confidence:
+            best_scale_and_match = (pixels_per_game_unit, match)
+    return best_scale_and_match
+
+
+def expand_box_within_image(box: PixelBox, margin_pixels: int, image_shape: tuple[int, ...]) -> PixelBox:
+    image_height_pixels, image_width_pixels = image_shape[:2]
+    left = max(0, box.left - margin_pixels)
+    top = max(0, box.top - margin_pixels)
+    right = min(image_width_pixels, box.right + margin_pixels)
+    bottom = min(image_height_pixels, box.bottom + margin_pixels)
+    return PixelBox(left=left, top=top, width=right - left, height=bottom - top)
+
+
+def list_fine_scales(coarse_pixels_per_game_unit: float) -> list[float]:
+    step_exponents = range(-config.FINE_SCALE_STEPS_EACH_SIDE, config.FINE_SCALE_STEPS_EACH_SIDE + 1)
+    return [coarse_pixels_per_game_unit * config.FINE_SCALE_STEP_RATIO**exponent for exponent in step_exponents]
+
+
+def refine_match(gray_frame: np.ndarray, template: np.ndarray, template_pixels_per_game_unit: float, coarse_pixels_per_game_unit: float, coarse_match: TemplateMatch) -> TemplateMatch:
+    largest_scale = coarse_pixels_per_game_unit * config.FINE_SCALE_STEP_RATIO**config.FINE_SCALE_STEPS_EACH_SIDE
+    margin_pixels = round(config.REFINE_SEARCH_MARGIN_GAME_UNITS * largest_scale)
+    search_area = expand_box_within_image(coarse_match.box, margin_pixels, gray_frame.shape)
+    search_image = crop(gray_frame, search_area)
+    best_match = coarse_match
+    for pixels_per_game_unit in list_fine_scales(coarse_pixels_per_game_unit):
+        scaled_template = resize_template_to_scale(template, template_pixels_per_game_unit, pixels_per_game_unit)
+        local_match = find_best_match(search_image, scaled_template)
+        if local_match is None or local_match.confidence <= best_match.confidence:
+            continue
+        frame_box = PixelBox(
+            left=search_area.left + local_match.box.left,
+            top=search_area.top + local_match.box.top,
+            width=local_match.box.width,
+            height=local_match.box.height,
+        )
+        best_match = TemplateMatch(box=frame_box, confidence=local_match.confidence)
+    return best_match
+
+
+def locate_dino(gray_frame: np.ndarray, template: np.ndarray) -> TemplateMatch | None:
+    template_pixels_per_game_unit = estimate_pixels_per_game_unit(template.shape[0])
+    coarse_result = search_all_coarse_scales(gray_frame, template, template_pixels_per_game_unit)
+    if coarse_result is None:
+        return None
+    coarse_pixels_per_game_unit, coarse_match = coarse_result
+    return refine_match(gray_frame, template, template_pixels_per_game_unit, coarse_pixels_per_game_unit, coarse_match)
+
+
+def compute_scan_area(dino_box: PixelBox, pixels_per_game_unit: float, frame_shape: tuple[int, ...]) -> PixelBox:
+    frame_height_pixels, frame_width_pixels = frame_shape[:2]
+    scan_height_pixels = round(config.SCAN_AREA_HEIGHT_GAME_UNITS * pixels_per_game_unit)
+    scan_width_pixels = round(config.SCAN_AREA_WIDTH_GAME_UNITS * pixels_per_game_unit)
+    top = max(0, dino_box.bottom - scan_height_pixels)
+    bottom = min(frame_height_pixels, dino_box.bottom)
+    right = min(frame_width_pixels, dino_box.left + scan_width_pixels)
+    return PixelBox(left=dino_box.left, top=top, width=right - dino_box.left, height=bottom - top)
+
+
+def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | None:
+    gray_frame = convert_to_gray(frame)
+    gray_template = convert_to_gray(template)
+    dino_match = locate_dino(gray_frame, gray_template)
+    if dino_match is None or dino_match.confidence < config.MINIMUM_MATCH_CONFIDENCE:
+        return None
+    pixels_per_game_unit = estimate_pixels_per_game_unit(dino_match.box.height)
+    return CalibrationResult(
+        dino_box=dino_match.box,
+        pixels_per_game_unit=pixels_per_game_unit,
+        ground_baseline_y_pixels=dino_match.box.bottom,
+        scan_area=compute_scan_area(dino_match.box, pixels_per_game_unit, frame.shape),
+        match_confidence=dino_match.confidence,
+    )
