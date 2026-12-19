@@ -23,6 +23,18 @@ Run the tests:
 .venv/bin/pytest
 ```
 
+## Dino template
+
+Calibration finds the dino by matching `assets/dino_template.png`, a crop of the standing dino taken from a real screen. To capture a new one:
+
+1. Open `chrome://dino` in Chrome at 100% zoom and leave it on the "Press space to play" screen.
+2. Run `.venv/bin/python capture_template.py` and choose the Chrome window.
+3. Drag a box around the dino with some margin, then press Enter.
+
+The tool trims the box to the dino, ignoring the thin ground line under its feet, and prints the template size. The standing dino is 44 x 47 game units, so at 100% zoom on a display without scaling the template should be 44 x 47 pixels.
+
+Chrome's dark theme draws the dino light gray with a black outline on a dark background. Capture the template in the theme you play in.
+
 ## Run
 
 ```sh
