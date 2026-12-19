@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from enum import Enum
 from typing import Callable
 
 import pywinctl
@@ -120,3 +121,62 @@ def choose_window(
         if rejection_reason is None:
             return chosen_window
         show_message(f"Cannot use '{chosen_window.title}': {rejection_reason}. Resize it or pick another.")
+
+
+class GeometryChange(Enum):
+    UNCHANGED = "unchanged"
+    MOVED = "moved"
+    RESIZED = "resized"
+
+
+@dataclass
+class WindowTracker:
+    handle: int
+    geometry: WindowGeometry
+    last_check_seconds: float
+    settles_at_seconds: float | None = None
+
+
+def open_native_window(window_handle: int) -> pywinctl.Window:
+    return pywinctl.Window(window_handle)
+
+
+def read_current_geometry(native_window: pywinctl.Window) -> WindowGeometry | None:
+    try:
+        if not native_window.isAlive:
+            return None
+        return read_geometry(native_window)
+    except Exception:
+        return None
+
+
+def classify_geometry_change(previous: WindowGeometry, current: WindowGeometry) -> GeometryChange:
+    if (previous.width_pixels, previous.height_pixels) != (current.width_pixels, current.height_pixels):
+        return GeometryChange.RESIZED
+    if (previous.left_pixels, previous.top_pixels) != (current.left_pixels, current.top_pixels):
+        return GeometryChange.MOVED
+    return GeometryChange.UNCHANGED
+
+
+def start_tracking(window: WindowInfo, now_seconds: float) -> WindowTracker:
+    return WindowTracker(handle=window.handle, geometry=window.geometry, last_check_seconds=now_seconds)
+
+
+def is_geometry_check_due(tracker: WindowTracker, now_seconds: float) -> bool:
+    return now_seconds - tracker.last_check_seconds >= config.WINDOW_GEOMETRY_CHECK_INTERVAL_SECONDS
+
+
+def update_tracker(tracker: WindowTracker, current_geometry: WindowGeometry, now_seconds: float) -> bool:
+    tracker.last_check_seconds = now_seconds
+    if classify_geometry_change(tracker.geometry, current_geometry) != GeometryChange.UNCHANGED:
+        tracker.geometry = current_geometry
+        tracker.settles_at_seconds = now_seconds + config.WINDOW_SETTLE_SECONDS
+        return False
+    if tracker.settles_at_seconds is None or now_seconds < tracker.settles_at_seconds:
+        return False
+    tracker.settles_at_seconds = None
+    return True
+
+
+def is_window_settling(tracker: WindowTracker) -> bool:
+    return tracker.settles_at_seconds is not None
