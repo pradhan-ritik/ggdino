@@ -256,3 +256,54 @@ def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | No
         scan_area=compute_scan_area(dino_match.box, pixels_per_game_unit, frame.shape),
         match_confidence=dino_match.confidence,
     )
+
+
+def translate_box(box: PixelBox, offset_left_pixels: int, offset_top_pixels: int) -> PixelBox:
+    return PixelBox(left=box.left + offset_left_pixels, top=box.top + offset_top_pixels, width=box.width, height=box.height)
+
+
+def combine_boxes(first_box: PixelBox, second_box: PixelBox) -> PixelBox:
+    left = min(first_box.left, second_box.left)
+    top = min(first_box.top, second_box.top)
+    right = max(first_box.right, second_box.right)
+    bottom = max(first_box.bottom, second_box.bottom)
+    return PixelBox(left=left, top=top, width=right - left, height=bottom - top)
+
+
+def clip_box(box: PixelBox, bounds: PixelBox) -> PixelBox | None:
+    left = max(box.left, bounds.left)
+    top = max(box.top, bounds.top)
+    right = min(box.right, bounds.right)
+    bottom = min(box.bottom, bounds.bottom)
+    if right <= left or bottom <= top:
+        return None
+    return PixelBox(left=left, top=top, width=right - left, height=bottom - top)
+
+
+def scale_template_to_calibration(template: np.ndarray, calibration: CalibrationResult) -> np.ndarray:
+    gray_template = convert_to_gray(template)
+    template_pixels_per_game_unit = estimate_pixels_per_game_unit(gray_template.shape[0])
+    return resize_template_to_scale(gray_template, template_pixels_per_game_unit, calibration.pixels_per_game_unit)
+
+
+def measure_dino_presence(image: np.ndarray, expected_dino_box: PixelBox, scaled_template: np.ndarray, pixels_per_game_unit: float) -> float:
+    margin_pixels = round(config.DINO_PRESENCE_SEARCH_MARGIN_GAME_UNITS * pixels_per_game_unit)
+    image_box = PixelBox(left=0, top=0, width=image.shape[1], height=image.shape[0])
+    padded_box = PixelBox(
+        left=expected_dino_box.left - margin_pixels,
+        top=expected_dino_box.top - margin_pixels,
+        width=expected_dino_box.width + 2 * margin_pixels,
+        height=expected_dino_box.height + 2 * margin_pixels,
+    )
+    search_area = clip_box(padded_box, image_box)
+    if search_area is None:
+        return 0.0
+    match = find_best_match(convert_to_gray(crop(image, search_area)), scaled_template)
+    if match is None:
+        return 0.0
+    return match.confidence
+
+
+def is_dino_present(image: np.ndarray, expected_dino_box: PixelBox, scaled_template: np.ndarray, pixels_per_game_unit: float) -> bool:
+    presence_confidence = measure_dino_presence(image, expected_dino_box, scaled_template, pixels_per_game_unit)
+    return presence_confidence >= config.MINIMUM_DINO_PRESENCE_CONFIDENCE
