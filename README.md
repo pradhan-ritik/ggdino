@@ -64,3 +64,32 @@ env -u WAYLAND_DISPLAY DISPLAY=:2 XDG_SESSION_TYPE=x11 .venv/bin/python main.py
 ```
 
 Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts from the bot.
+
+## Test fixtures
+
+`tests/fixtures/` holds real frames from `chrome://dino` in Chrome's dark theme: background gray 33, sprites gray 172 with black outlines, score gray 144 or 172, stars about 68 to 70, moon and clouds 37. Each frame is the page area below the browser toolbar. Scales were measured by calibration on the running dino.
+
+| File | Page size | px/unit | Shows |
+| --- | --- | --- | --- |
+| `dark_theme_intro_one_pixel_per_unit.png` | 1156 x 566 | 1.000 | Start screen |
+| `dark_theme_running_window_1156px_wide.png` | 1156 x 566 | 1.936 | Running, no obstacles |
+| `dark_theme_running_with_score_window_1156px_wide.png` | 1156 x 566 | 1.936 | Running, stars and moon |
+| `dark_theme_game_over_window_1156px_wide.png` | 1156 x 566 | 1.936 | Game over, dead dino overlapping a cactus |
+| `dark_theme_cactus_small_single_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | One small cactus |
+| `dark_theme_cactus_small_pair_dino_jumping_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Two small cacti, dino mid-jump |
+| `dark_theme_cactus_small_triple_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Three small cacti |
+| `dark_theme_cactus_large_single_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | One large cactus |
+| `dark_theme_cactus_large_pair_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Two large cacti, dino mid-jump |
+| `dark_theme_cactus_large_triple_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Three large cacti, dino mid-jump |
+| `dark_theme_cactus_large_then_small_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | A large cactus near the dino and a small one entering at the right edge |
+| `dark_theme_game_over_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Game over, dead dino in the air |
+| `dark_theme_cactus_small_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One small cactus |
+| `dark_theme_cactus_small_triple_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Three small cacti, dino mid-jump |
+| `dark_theme_cactus_large_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One large cactus |
+| `dark_theme_cactus_mixed_group_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Group of large and small cacti |
+| `dark_theme_cactus_small_then_small_pair_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One small cactus, then two small cacti |
+| `dark_theme_game_over_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Game over, dead dino in the air |
+
+Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
+
+Night mode inverts the canvas, so tests cover it by inverting these frames (`255 - frame`) and by blending toward the inverted frame to imitate the fade. No real night-mode frame is saved yet, because the runs used to capture these frames ended before the score reached night mode. Birds are deferred to issue #22.
