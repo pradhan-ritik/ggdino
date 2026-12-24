@@ -25,6 +25,6 @@ def test_main_exits_with_error_on_wayland(monkeypatch: pytest.MonkeyPatch, capsy
     assert "Xephyr" in capsys.readouterr().err
 
 
-def test_main_succeeds_on_x11(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_x11_session_check_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
-    assert main.main() == config.EXIT_CODE_SUCCESS
+    assert main.is_session_supported_or_report()

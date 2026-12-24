@@ -1,11 +1,72 @@
 import os
+import signal
 import sys
+import threading
+import time
+from dataclasses import dataclass, field
+
+import cv2
+import mss
+import numpy as np
+from pynput import keyboard
 
 import config
+from calibration import (
+    CalibrationResult,
+    PixelBox,
+    calibrate,
+    clip_box,
+    combine_boxes,
+    is_dino_present,
+    load_template,
+    scale_template_to_calibration,
+    translate_box,
+)
+from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
+from screen_capture import capture_region, create_screen_grabber
+from window import (
+    WindowGeometry,
+    WindowInfo,
+    WindowTracker,
+    choose_window,
+    is_geometry_check_due,
+    is_window_settling,
+    list_open_windows,
+    open_native_window,
+    read_current_geometry,
+    start_tracking,
+    update_tracker,
+)
 
 
 class UnsupportedSessionError(Exception):
     pass
+
+
+class WindowClosedError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class CalibratedView:
+    calibration: CalibrationResult
+    origin_left_pixels: int
+    origin_top_pixels: int
+    scaled_template: np.ndarray | None = None
+
+
+@dataclass
+class BotSession:
+    native_window: object
+    tracker: WindowTracker
+    screen_grabber: mss.MSS
+    screen_box: PixelBox
+    template: np.ndarray
+    calibrated_view: CalibratedView | None = None
+    last_calibration_attempt_seconds: float | None = None
+    dino_missing_since_seconds: float | None = None
+    overlay_placement: tuple[int, int, int, int] | None = None
+    fps_counter: FpsCounter = field(default_factory=FpsCounter)
 
 
 def read_session_type() -> str:
@@ -26,12 +87,255 @@ def ensure_supported_session(session_type: str) -> None:
     raise UnsupportedSessionError(describe_unsupported_session(session_type))
 
 
-def main() -> int:
+def is_session_supported_or_report() -> bool:
     try:
         ensure_supported_session(read_session_type())
     except UnsupportedSessionError as error:
         print(error, file=sys.stderr)
+        return False
+    return True
+
+
+def convert_geometry_to_box(geometry: WindowGeometry) -> PixelBox:
+    return PixelBox(left=geometry.left_pixels, top=geometry.top_pixels, width=geometry.width_pixels, height=geometry.height_pixels)
+
+
+def read_screen_box(screen_grabber: mss.MSS) -> PixelBox:
+    all_monitors = screen_grabber.monitors[0]
+    return PixelBox(left=all_monitors["left"], top=all_monitors["top"], width=all_monitors["width"], height=all_monitors["height"])
+
+
+def convert_box_to_geometry(box: PixelBox) -> WindowGeometry:
+    return WindowGeometry(left_pixels=box.left, top_pixels=box.top, width_pixels=box.width, height_pixels=box.height)
+
+
+def capture_box(screen_grabber: mss.MSS, screen_region: PixelBox) -> np.ndarray:
+    return capture_region(screen_grabber, convert_box_to_geometry(screen_region))
+
+
+def attempt_calibration(session: BotSession) -> CalibratedView | None:
+    visible_window_box = clip_box(convert_geometry_to_box(session.tracker.geometry), session.screen_box)
+    if visible_window_box is None:
+        return None
+    window_frame = capture_box(session.screen_grabber, visible_window_box)
+    calibration = calibrate(window_frame, session.template)
+    if calibration is None:
+        return None
+    return CalibratedView(
+        calibration=calibration,
+        origin_left_pixels=visible_window_box.left,
+        origin_top_pixels=visible_window_box.top,
+        scaled_template=scale_template_to_calibration(session.template, calibration),
+    )
+
+
+def compute_capture_area_on_screen(calibrated_view: CalibratedView, visible_window_box: PixelBox) -> PixelBox | None:
+    calibration = calibrated_view.calibration
+    margin_pixels = round(config.CAPTURE_MARGIN_GAME_UNITS * calibration.pixels_per_game_unit)
+    needed_area = combine_boxes(calibration.dino_box, calibration.scan_area)
+    padded_area = PixelBox(
+        left=needed_area.left - margin_pixels,
+        top=needed_area.top - margin_pixels,
+        width=needed_area.width + 2 * margin_pixels,
+        height=needed_area.height + 2 * margin_pixels,
+    )
+    capture_area = translate_box(padded_area, calibrated_view.origin_left_pixels, calibrated_view.origin_top_pixels)
+    return clip_box(capture_area, visible_window_box)
+
+
+def convert_to_capture_coordinates(box_in_window: PixelBox, calibrated_view: CalibratedView, capture_area: PixelBox) -> PixelBox:
+    return translate_box(
+        box_in_window,
+        calibrated_view.origin_left_pixels - capture_area.left,
+        calibrated_view.origin_top_pixels - capture_area.top,
+    )
+
+
+def build_readout(status: str, fps: float | None, calibration: CalibrationResult | None = None) -> DebugReadout:
+    if calibration is None:
+        return DebugReadout(status=status, fps=fps)
+    return DebugReadout(
+        status=status,
+        fps=fps,
+        pixels_per_game_unit=calibration.pixels_per_game_unit,
+        match_confidence=calibration.match_confidence,
+    )
+
+
+def show_overlay(session: BotSession, view: np.ndarray, protected_area: PixelBox) -> None:
+    overlay_height_pixels, overlay_width_pixels = view.shape[:2]
+    game_window_box = convert_geometry_to_box(session.tracker.geometry)
+    overlay_left, overlay_top = choose_overlay_position(
+        game_window_box, protected_area, overlay_width_pixels, overlay_height_pixels, session.screen_box
+    )
+    placement = (overlay_left, overlay_top, overlay_width_pixels, overlay_height_pixels)
+    if placement != session.overlay_placement:
+        cv2.moveWindow(config.OVERLAY_WINDOW_TITLE, overlay_left, overlay_top)
+        session.overlay_placement = placement
+    cv2.imshow(config.OVERLAY_WINDOW_TITLE, view)
+
+
+def show_status(session: BotSession, status: str, fps: float | None) -> None:
+    show_overlay(session, compose_status_view(build_readout(status, fps)), convert_geometry_to_box(session.tracker.geometry))
+
+
+def track_dino_absence(dino_missing_since_seconds: float | None, is_dino_visible: bool, now_seconds: float) -> float | None:
+    if is_dino_visible:
+        return None
+    if dino_missing_since_seconds is None:
+        return now_seconds
+    return dino_missing_since_seconds
+
+
+def has_dino_been_missing_too_long(dino_missing_since_seconds: float | None, now_seconds: float) -> bool:
+    if dino_missing_since_seconds is None:
+        return False
+    return now_seconds - dino_missing_since_seconds >= config.DINO_MISSING_RECALIBRATION_SECONDS
+
+
+def forget_calibration(session: BotSession) -> None:
+    session.calibrated_view = None
+    session.last_calibration_attempt_seconds = None
+    session.dino_missing_since_seconds = None
+
+
+def refresh_window_tracking(session: BotSession, now_seconds: float) -> None:
+    if not is_geometry_check_due(session.tracker, now_seconds):
+        return
+    current_geometry = read_current_geometry(session.native_window)
+    if current_geometry is None:
+        raise WindowClosedError("The game window was closed.")
+    if update_tracker(session.tracker, current_geometry, now_seconds):
+        forget_calibration(session)
+
+
+def is_calibration_retry_due(session: BotSession, now_seconds: float) -> bool:
+    if session.last_calibration_attempt_seconds is None:
+        return True
+    return now_seconds - session.last_calibration_attempt_seconds >= config.CALIBRATION_RETRY_INTERVAL_SECONDS
+
+
+def ensure_calibrated(session: BotSession, now_seconds: float) -> CalibratedView | None:
+    if session.calibrated_view is not None:
+        return session.calibrated_view
+    if not is_calibration_retry_due(session, now_seconds):
+        return None
+    session.last_calibration_attempt_seconds = now_seconds
+    session.calibrated_view = attempt_calibration(session)
+    return session.calibrated_view
+
+
+def check_dino_still_in_place(session: BotSession, calibrated_view: CalibratedView, strip_image: np.ndarray, dino_box_in_strip: PixelBox, now_seconds: float) -> bool:
+    is_dino_visible = calibrated_view.scaled_template is not None and is_dino_present(
+        strip_image, dino_box_in_strip, calibrated_view.scaled_template, calibrated_view.calibration.pixels_per_game_unit
+    )
+    session.dino_missing_since_seconds = track_dino_absence(session.dino_missing_since_seconds, is_dino_visible, now_seconds)
+    return is_dino_visible
+
+
+def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, fps: float | None, now_seconds: float) -> None:
+    visible_window_box = clip_box(convert_geometry_to_box(session.tracker.geometry), session.screen_box)
+    capture_area = None if visible_window_box is None else compute_capture_area_on_screen(calibrated_view, visible_window_box)
+    if capture_area is None:
+        forget_calibration(session)
+        show_status(session, "Game area is off screen", fps)
+        return
+    strip_image = capture_box(session.screen_grabber, capture_area)
+    calibration = calibrated_view.calibration
+    dino_box_in_strip = convert_to_capture_coordinates(calibration.dino_box, calibrated_view, capture_area)
+    is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, dino_box_in_strip, now_seconds)
+    if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
+        forget_calibration(session)
+    status = "Tracking dino. Esc quits." if is_dino_visible else "Dino not in its box; recalibrating if it stays away"
+    view = compose_debug_view(
+        strip_image,
+        dino_box_in_strip,
+        convert_to_capture_coordinates(calibration.scan_area, calibrated_view, capture_area),
+        build_readout(status, fps, calibration),
+    )
+    show_overlay(session, view, capture_area)
+
+
+def run_one_frame(session: BotSession) -> None:
+    now_seconds = time.perf_counter()
+    fps = record_frame(session.fps_counter, now_seconds)
+    refresh_window_tracking(session, now_seconds)
+    if is_window_settling(session.tracker):
+        show_status(session, "Window moving; will recalibrate when it stops", fps)
+        return
+    calibrated_view = ensure_calibrated(session, now_seconds)
+    if calibrated_view is None:
+        show_status(session, "Looking for the dino. Keep chrome://dino visible.", fps)
+        return
+    show_calibrated_frame(session, calibrated_view, fps, now_seconds)
+
+
+def start_quit_hotkey_listener(quit_requested: threading.Event) -> keyboard.GlobalHotKeys:
+    hotkey_listener = keyboard.GlobalHotKeys({config.QUIT_HOTKEY: quit_requested.set})
+    hotkey_listener.start()
+    return hotkey_listener
+
+
+QUIT_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def install_quit_signal_handlers(quit_requested: threading.Event) -> None:
+    for quit_signal in QUIT_SIGNALS:
+        signal.signal(quit_signal, lambda signal_number, stack_frame: quit_requested.set())
+
+
+def is_overlay_quit_key(pressed_key_code: int) -> bool:
+    return pressed_key_code != -1 and chr(pressed_key_code & 0xFF).lower() == config.OVERLAY_QUIT_KEY
+
+
+def is_overlay_closed() -> bool:
+    return cv2.getWindowProperty(config.OVERLAY_WINDOW_TITLE, cv2.WND_PROP_VISIBLE) < 1
+
+
+def create_session(window: WindowInfo, template: np.ndarray) -> BotSession:
+    screen_grabber = create_screen_grabber()
+    return BotSession(
+        native_window=open_native_window(window.handle),
+        tracker=start_tracking(window, time.perf_counter()),
+        screen_grabber=screen_grabber,
+        screen_box=read_screen_box(screen_grabber),
+        template=template,
+    )
+
+
+def run_bot(window: WindowInfo, template: np.ndarray) -> None:
+    session = create_session(window, template)
+    quit_requested = threading.Event()
+    install_quit_signal_handlers(quit_requested)
+    hotkey_listener = start_quit_hotkey_listener(quit_requested)
+    cv2.namedWindow(config.OVERLAY_WINDOW_TITLE, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
+    try:
+        while not quit_requested.is_set():
+            run_one_frame(session)
+            if is_overlay_quit_key(cv2.waitKey(1)) or is_overlay_closed():
+                break
+    finally:
+        hotkey_listener.stop()
+        cv2.destroyAllWindows()
+
+
+def main() -> int:
+    if not is_session_supported_or_report():
         return config.EXIT_CODE_UNSUPPORTED_SESSION
+    try:
+        template = load_template()
+    except FileNotFoundError as error:
+        print(error, file=sys.stderr)
+        return config.EXIT_CODE_MISSING_TEMPLATE
+    chosen_window = choose_window(list_open_windows())
+    if chosen_window is None:
+        return config.EXIT_CODE_SUCCESS
+    try:
+        run_bot(chosen_window, template)
+    except WindowClosedError as error:
+        print(error)
+    except KeyboardInterrupt:
+        pass
     return config.EXIT_CODE_SUCCESS
 
 
