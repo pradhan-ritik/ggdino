@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -131,3 +132,186 @@ def detect_obstacles(gray_strip: np.ndarray, layout: StripLayout) -> list[Obstac
         if is_large_enough_to_be_obstacle(box, layout.pixels_per_game_unit):
             obstacles.append(describe_obstacle(box, layout, obstacle_band))
     return obstacles
+
+
+@dataclass
+class ObstacleTrack:
+    start_time_seconds: float
+    latest_time_seconds: float
+    latest_distance_game_units: float
+    last_moved_seconds: float
+    sample_count: int = 0
+    sum_elapsed_seconds: float = 0.0
+    sum_distance_game_units: float = 0.0
+    sum_elapsed_squared: float = 0.0
+    sum_elapsed_times_distance: float = 0.0
+
+
+@dataclass
+class SpeedEstimator:
+    tracks: list[ObstacleTrack] = field(default_factory=list)
+    smoothed_speed_game_units_per_second: float | None = None
+    last_accepted_sample_seconds: float | None = None
+    consecutive_rejected_samples: int = 0
+
+
+def start_track(distance_game_units: float, now_seconds: float) -> ObstacleTrack:
+    track = ObstacleTrack(
+        start_time_seconds=now_seconds,
+        latest_time_seconds=now_seconds,
+        latest_distance_game_units=distance_game_units,
+        last_moved_seconds=now_seconds,
+    )
+    add_track_sample(track, distance_game_units, now_seconds)
+    return track
+
+
+def add_track_sample(track: ObstacleTrack, distance_game_units: float, now_seconds: float) -> None:
+    elapsed_seconds = now_seconds - track.start_time_seconds
+    track.sample_count += 1
+    track.sum_elapsed_seconds += elapsed_seconds
+    track.sum_distance_game_units += distance_game_units
+    track.sum_elapsed_squared += elapsed_seconds * elapsed_seconds
+    track.sum_elapsed_times_distance += elapsed_seconds * distance_game_units
+    track.latest_time_seconds = now_seconds
+    track.latest_distance_game_units = distance_game_units
+
+
+def measure_track_span_seconds(track: ObstacleTrack) -> float:
+    return track.latest_time_seconds - track.start_time_seconds
+
+
+def fit_track_speed(track: ObstacleTrack) -> float | None:
+    if measure_track_span_seconds(track) < config.SHORTEST_SPEED_FIT_SECONDS:
+        return None
+    count = track.sample_count
+    elapsed_variance = count * track.sum_elapsed_squared - track.sum_elapsed_seconds**2
+    if elapsed_variance <= 0.0:
+        return None
+    slope = (count * track.sum_elapsed_times_distance - track.sum_elapsed_seconds * track.sum_distance_game_units) / elapsed_variance
+    return -slope
+
+
+def list_trackable_distances(obstacles: list[Obstacle]) -> list[float]:
+    return [
+        obstacle.distance_game_units
+        for obstacle in obstacles
+        if obstacle.distance_game_units > config.SMALLEST_TRACKABLE_DISTANCE_GAME_UNITS
+    ]
+
+
+def predict_travel_game_units(estimator: SpeedEstimator, elapsed_seconds: float) -> float | None:
+    if estimator.smoothed_speed_game_units_per_second is None:
+        return None
+    return estimator.smoothed_speed_game_units_per_second * elapsed_seconds
+
+
+def measure_match_error(track: ObstacleTrack, distance_game_units: float, estimator: SpeedEstimator, now_seconds: float) -> float | None:
+    elapsed_seconds = now_seconds - track.latest_time_seconds
+    travel_game_units = track.latest_distance_game_units - distance_game_units
+    tolerance_game_units = config.TRACK_MATCH_TOLERANCE_GAME_UNITS
+    travel_window_seconds = max(elapsed_seconds, config.SHORTEST_TRACK_MATCH_WINDOW_SECONDS)
+    largest_travel_game_units = config.MAXIMUM_PLAUSIBLE_SPEED_GAME_UNITS_PER_SECOND * travel_window_seconds + tolerance_game_units
+    if travel_game_units < -tolerance_game_units or travel_game_units > largest_travel_game_units:
+        return None
+    predicted_travel_game_units = predict_travel_game_units(estimator, elapsed_seconds)
+    if predicted_travel_game_units is None:
+        return abs(travel_game_units)
+    return abs(travel_game_units - predicted_travel_game_units)
+
+
+def find_best_track(
+    tracks: list[ObstacleTrack], distance_game_units: float, estimator: SpeedEstimator, now_seconds: float
+) -> ObstacleTrack | None:
+    best_track = None
+    best_error = None
+    for track in tracks:
+        match_error = measure_match_error(track, distance_game_units, estimator, now_seconds)
+        if match_error is None:
+            continue
+        if best_error is None or match_error < best_error:
+            best_track = track
+            best_error = match_error
+    return best_track
+
+
+def advance_track(track: ObstacleTrack, distance_game_units: float, now_seconds: float) -> ObstacleTrack:
+    has_moved = abs(track.latest_distance_game_units - distance_game_units) > config.TRACK_STILL_TOLERANCE_GAME_UNITS
+    if has_moved:
+        track.last_moved_seconds = now_seconds
+    if now_seconds - track.last_moved_seconds > config.TRACK_STILL_SECONDS:
+        return start_track(distance_game_units, now_seconds)
+    add_track_sample(track, distance_game_units, now_seconds)
+    return track
+
+
+def update_tracks(estimator: SpeedEstimator, distances_game_units: list[float], now_seconds: float) -> None:
+    unmatched_tracks = list(estimator.tracks)
+    updated_tracks = []
+    for distance_game_units in distances_game_units:
+        track = find_best_track(unmatched_tracks, distance_game_units, estimator, now_seconds)
+        if track is None:
+            updated_tracks.append(start_track(distance_game_units, now_seconds))
+            continue
+        unmatched_tracks.remove(track)
+        updated_tracks.append(advance_track(track, distance_game_units, now_seconds))
+    estimator.tracks = updated_tracks
+
+
+def fit_longest_track_speed(tracks: list[ObstacleTrack]) -> float | None:
+    fitted_tracks = [track for track in tracks if fit_track_speed(track) is not None]
+    if not fitted_tracks:
+        return None
+    return fit_track_speed(max(fitted_tracks, key=measure_track_span_seconds))
+
+
+def is_plausible_speed(speed_game_units_per_second: float) -> bool:
+    return config.MINIMUM_PLAUSIBLE_SPEED_GAME_UNITS_PER_SECOND <= speed_game_units_per_second <= config.MAXIMUM_PLAUSIBLE_SPEED_GAME_UNITS_PER_SECOND
+
+
+def is_consistent_with_estimate(estimator: SpeedEstimator, speed_sample: float) -> bool:
+    current_speed = estimator.smoothed_speed_game_units_per_second
+    if current_speed is None:
+        return True
+    return abs(speed_sample - current_speed) <= config.SPEED_OUTLIER_FRACTION * current_speed
+
+
+def blend_speed_sample(estimator: SpeedEstimator, speed_sample: float, now_seconds: float) -> None:
+    current_speed = estimator.smoothed_speed_game_units_per_second
+    previous_sample_seconds = estimator.last_accepted_sample_seconds
+    estimator.last_accepted_sample_seconds = now_seconds
+    if current_speed is None or previous_sample_seconds is None:
+        estimator.smoothed_speed_game_units_per_second = speed_sample
+        return
+    blend_weight = 1.0 - math.exp(-(now_seconds - previous_sample_seconds) / config.SPEED_SMOOTHING_SECONDS)
+    estimator.smoothed_speed_game_units_per_second = current_speed + blend_weight * (speed_sample - current_speed)
+
+
+def accept_speed_sample(estimator: SpeedEstimator, speed_sample: float, now_seconds: float) -> None:
+    if not is_plausible_speed(speed_sample):
+        return
+    if is_consistent_with_estimate(estimator, speed_sample):
+        estimator.consecutive_rejected_samples = 0
+        blend_speed_sample(estimator, speed_sample, now_seconds)
+        return
+    estimator.consecutive_rejected_samples += 1
+    if estimator.consecutive_rejected_samples >= config.SPEED_RESET_AFTER_REJECTED_SAMPLES:
+        estimator.consecutive_rejected_samples = 0
+        estimator.smoothed_speed_game_units_per_second = speed_sample
+        estimator.last_accepted_sample_seconds = now_seconds
+
+
+def read_current_speed(estimator: SpeedEstimator, now_seconds: float) -> float | None:
+    if estimator.last_accepted_sample_seconds is None:
+        return None
+    if now_seconds - estimator.last_accepted_sample_seconds > config.SPEED_STALE_SECONDS:
+        return None
+    return estimator.smoothed_speed_game_units_per_second
+
+
+def update_speed_estimate(estimator: SpeedEstimator, obstacles: list[Obstacle], now_seconds: float) -> float | None:
+    update_tracks(estimator, list_trackable_distances(obstacles), now_seconds)
+    speed_sample = fit_longest_track_speed(estimator.tracks)
+    if speed_sample is not None:
+        accept_speed_sample(estimator, speed_sample, now_seconds)
+    return read_current_speed(estimator, now_seconds)
