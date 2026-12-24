@@ -5,7 +5,7 @@ from typing import Callable
 import pytest
 
 from calibration import PixelBox
-from vision import Obstacle, SpeedEstimator, update_speed_estimate
+from vision import Obstacle, SpeedEstimator, estimate_time_to_collision_seconds, update_speed_estimate
 
 GAME_FRAMES_PER_SECOND = 60
 SPAWN_DISTANCE_GAME_UNITS = 560.0
@@ -134,3 +134,60 @@ def test_new_run_at_lower_speed_takes_over() -> None:
     estimates = run_simulation(speed_at, 8.0, 200.0, 1.94)
     settled_after_seconds = new_run_start_seconds + 1.5
     assert_estimates_track_speed(estimates, speed_at, settled_after_seconds)
+
+
+def make_obstacle_at(distance_game_units: float) -> Obstacle:
+    return Obstacle(
+        box=PLACEHOLDER_BOX,
+        distance_game_units=distance_game_units,
+        width_game_units=15.0,
+        height_game_units=27.0,
+        bottom_above_ground_game_units=0.0,
+        is_cut_off_by_scan_edge=False,
+    )
+
+
+def test_time_to_collision_uses_nearest_obstacle() -> None:
+    obstacles = [make_obstacle_at(300.0), make_obstacle_at(120.0)]
+    assert estimate_time_to_collision_seconds(obstacles, 400.0) == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize("speed_game_units_per_second", [None, 0.0])
+def test_time_to_collision_is_unknown_without_speed(speed_game_units_per_second: float | None) -> None:
+    assert estimate_time_to_collision_seconds([make_obstacle_at(100.0)], speed_game_units_per_second) is None
+
+
+def test_time_to_collision_is_unknown_without_obstacles() -> None:
+    assert estimate_time_to_collision_seconds([], 400.0) is None
+
+
+def test_speed_is_kept_through_a_gap_without_obstacles() -> None:
+    estimator = SpeedEstimator()
+    speed_game_units_per_second = 400.0
+    capture_interval_seconds = 0.005
+    time_seconds = 0.0
+    while time_seconds < 1.0:
+        distance_game_units = 500.0 - speed_game_units_per_second * time_seconds
+        update_speed_estimate(estimator, [make_obstacle_at(distance_game_units)], time_seconds)
+        time_seconds += capture_interval_seconds
+    gap_end_seconds = time_seconds + 1.5
+    estimate = None
+    while time_seconds < gap_end_seconds:
+        estimate = update_speed_estimate(estimator, [], time_seconds)
+        time_seconds += capture_interval_seconds
+    assert estimate == pytest.approx(speed_game_units_per_second, rel=SPEED_TOLERANCE_FRACTION)
+
+
+def test_speed_is_forgotten_soon_after_obstacles_freeze() -> None:
+    estimator = SpeedEstimator()
+    time_seconds = 0.0
+    while time_seconds < 1.0:
+        update_speed_estimate(estimator, [make_obstacle_at(500.0 - 400.0 * time_seconds)], time_seconds)
+        time_seconds += 0.005
+    frozen_distance_game_units = 500.0 - 400.0 * time_seconds
+    freeze_start_seconds = time_seconds
+    estimate = 0.0
+    while time_seconds < freeze_start_seconds + 0.2:
+        estimate = update_speed_estimate(estimator, [make_obstacle_at(frozen_distance_game_units)], time_seconds)
+        time_seconds += 0.005
+    assert estimate is None

@@ -43,7 +43,9 @@ Chrome's dark theme draws the dino light gray with a black outline on a dark bac
 
 The bot checks `XDG_SESSION_TYPE` at startup and exits if the session is not X11, because screen capture and key presses for other windows do not work under Wayland.
 
-Pick the Chrome window showing `chrome://dino` from the numbered list. A debug window opens beside the game (or below it, or wherever it will not cover the captured strip) showing the captured strip with the dino box in green, the scan area in blue, and the scale, match confidence, and FPS.
+Pick the Chrome window showing `chrome://dino` from the numbered list. A debug window opens beside the game (or below it, or wherever it will not cover the captured strip) showing the captured strip with the dino box in green, the scan area in blue, and each detected cactus in yellow, with the nearest one in red. Each cactus is labeled with its distance from the dino and its width x height, in game units. The panel above shows the scale, match confidence, FPS, obstacle speed in game units per second, and time to collision with the nearest cactus.
+
+Speed comes from a least-squares fit of each cactus's position against real capture times, so it needs a cactus on screen for about 0.3 s before it shows. It stays known through gaps between cacti and clears on the game-over screen, when the cacti stop moving. Time to collision is the nearest cactus's distance divided by the speed. The bot does not press any keys yet.
 
 Quit with Esc (works from any window), `q` in the debug window, closing the debug window, or Ctrl+C in the terminal.
 

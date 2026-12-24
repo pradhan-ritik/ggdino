@@ -5,6 +5,7 @@ import numpy as np
 
 import config
 from calibration import PixelBox
+from vision import Obstacle
 
 
 @dataclass(frozen=True)
@@ -100,10 +101,39 @@ def pad_to_width(image: np.ndarray, width_pixels: int) -> np.ndarray:
     return cv2.copyMakeBorder(image, 0, 0, 0, missing_width_pixels, cv2.BORDER_CONSTANT, value=config.OVERLAY_PANEL_COLOR_BGR)
 
 
-def compose_debug_view(strip_image: np.ndarray, dino_box: PixelBox, scan_area: PixelBox, readout: DebugReadout) -> np.ndarray:
+def format_obstacle_label(obstacle: Obstacle) -> str:
+    return f"{obstacle.distance_game_units:.0f}u {obstacle.width_game_units:.0f}x{obstacle.height_game_units:.0f}"
+
+
+def draw_obstacle(image: np.ndarray, obstacle: Obstacle, color_bgr: tuple[int, int, int]) -> None:
+    draw_box(image, obstacle.box, color_bgr)
+    label_baseline_y_pixels = max(config.OVERLAY_OBSTACLE_LABEL_HEIGHT_PIXELS, obstacle.box.top - config.OVERLAY_OBSTACLE_LABEL_GAP_PIXELS)
+    cv2.putText(
+        image,
+        format_obstacle_label(obstacle),
+        (obstacle.box.left, label_baseline_y_pixels),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        config.OVERLAY_OBSTACLE_LABEL_FONT_SCALE,
+        color_bgr,
+        1,
+        cv2.LINE_AA,
+    )
+
+
+def draw_obstacles(image: np.ndarray, obstacles: list[Obstacle]) -> None:
+    for obstacle_index, obstacle in enumerate(obstacles):
+        is_nearest = obstacle_index == 0
+        color_bgr = config.OVERLAY_NEAREST_OBSTACLE_COLOR_BGR if is_nearest else config.OVERLAY_OBSTACLE_COLOR_BGR
+        draw_obstacle(image, obstacle, color_bgr)
+
+
+def compose_debug_view(
+    strip_image: np.ndarray, dino_box: PixelBox, scan_area: PixelBox, readout: DebugReadout, obstacles: list[Obstacle] | None = None
+) -> np.ndarray:
     annotated_strip = strip_image.copy()
     draw_box(annotated_strip, scan_area, config.OVERLAY_SCAN_AREA_COLOR_BGR)
     draw_box(annotated_strip, dino_box, config.OVERLAY_DINO_BOX_COLOR_BGR)
+    draw_obstacles(annotated_strip, obstacles or [])
     fitted_strip = pad_to_width(fit_to_overlay_width(annotated_strip), config.OVERLAY_MINIMUM_WIDTH_PIXELS)
     panel = draw_text_panel(format_readout_lines(readout), fitted_strip.shape[1])
     return np.vstack([panel, fitted_strip])

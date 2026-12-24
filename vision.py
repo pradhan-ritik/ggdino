@@ -235,11 +235,22 @@ def find_best_track(
     return best_track
 
 
-def advance_track(track: ObstacleTrack, distance_game_units: float, now_seconds: float) -> ObstacleTrack:
+def is_track_still(track: ObstacleTrack, now_seconds: float) -> bool:
+    return now_seconds - track.last_moved_seconds > config.TRACK_STILL_SECONDS
+
+
+def forget_speed(estimator: SpeedEstimator) -> None:
+    estimator.smoothed_speed_game_units_per_second = None
+    estimator.last_accepted_sample_seconds = None
+    estimator.consecutive_rejected_samples = 0
+
+
+def advance_track(estimator: SpeedEstimator, track: ObstacleTrack, distance_game_units: float, now_seconds: float) -> ObstacleTrack:
     has_moved = abs(track.latest_distance_game_units - distance_game_units) > config.TRACK_STILL_TOLERANCE_GAME_UNITS
     if has_moved:
         track.last_moved_seconds = now_seconds
-    if now_seconds - track.last_moved_seconds > config.TRACK_STILL_SECONDS:
+    if is_track_still(track, now_seconds):
+        forget_speed(estimator)
         return start_track(distance_game_units, now_seconds)
     add_track_sample(track, distance_game_units, now_seconds)
     return track
@@ -254,7 +265,7 @@ def update_tracks(estimator: SpeedEstimator, distances_game_units: list[float], 
             updated_tracks.append(start_track(distance_game_units, now_seconds))
             continue
         unmatched_tracks.remove(track)
-        updated_tracks.append(advance_track(track, distance_game_units, now_seconds))
+        updated_tracks.append(advance_track(estimator, track, distance_game_units, now_seconds))
     estimator.tracks = updated_tracks
 
 
@@ -315,3 +326,16 @@ def update_speed_estimate(estimator: SpeedEstimator, obstacles: list[Obstacle], 
     if speed_sample is not None:
         accept_speed_sample(estimator, speed_sample, now_seconds)
     return read_current_speed(estimator, now_seconds)
+
+
+def find_nearest_obstacle(obstacles: list[Obstacle]) -> Obstacle | None:
+    if not obstacles:
+        return None
+    return min(obstacles, key=lambda obstacle: obstacle.distance_game_units)
+
+
+def estimate_time_to_collision_seconds(obstacles: list[Obstacle], speed_game_units_per_second: float | None) -> float | None:
+    nearest_obstacle = find_nearest_obstacle(obstacles)
+    if nearest_obstacle is None or speed_game_units_per_second is None or speed_game_units_per_second <= 0.0:
+        return None
+    return nearest_obstacle.distance_game_units / speed_game_units_per_second
