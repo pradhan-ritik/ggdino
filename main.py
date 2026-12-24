@@ -17,6 +17,7 @@ from calibration import (
     calibrate,
     clip_box,
     combine_boxes,
+    convert_to_gray,
     is_dino_present,
     load_template,
     scale_template_to_calibration,
@@ -24,6 +25,7 @@ from calibration import (
 )
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from screen_capture import capture_region, create_screen_grabber
+from vision import SpeedEstimator, StripLayout, detect_obstacles, estimate_time_to_collision_seconds, update_speed_estimate
 from window import (
     WindowGeometry,
     WindowInfo,
@@ -67,6 +69,7 @@ class BotSession:
     dino_missing_since_seconds: float | None = None
     overlay_placement: tuple[int, int, int, int] | None = None
     fps_counter: FpsCounter = field(default_factory=FpsCounter)
+    speed_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
 
 
 def read_session_type() -> str:
@@ -151,7 +154,13 @@ def convert_to_capture_coordinates(box_in_window: PixelBox, calibrated_view: Cal
     )
 
 
-def build_readout(status: str, fps: float | None, calibration: CalibrationResult | None = None) -> DebugReadout:
+def build_readout(
+    status: str,
+    fps: float | None,
+    calibration: CalibrationResult | None = None,
+    speed_game_units_per_second: float | None = None,
+    time_to_collision_seconds: float | None = None,
+) -> DebugReadout:
     if calibration is None:
         return DebugReadout(status=status, fps=fps)
     return DebugReadout(
@@ -159,6 +168,8 @@ def build_readout(status: str, fps: float | None, calibration: CalibrationResult
         fps=fps,
         pixels_per_game_unit=calibration.pixels_per_game_unit,
         match_confidence=calibration.match_confidence,
+        speed_game_units_per_second=speed_game_units_per_second,
+        time_to_collision_seconds=time_to_collision_seconds,
     )
 
 
@@ -195,6 +206,7 @@ def has_dino_been_missing_too_long(dino_missing_since_seconds: float | None, now
 
 def forget_calibration(session: BotSession) -> None:
     session.calibrated_view = None
+    session.speed_estimator = SpeedEstimator()
     session.last_calibration_attempt_seconds = None
     session.dino_missing_since_seconds = None
 
@@ -241,18 +253,23 @@ def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         show_status(session, "Game area is off screen", fps)
         return
     strip_image = capture_box(session.screen_grabber, capture_area)
+    captured_seconds = time.perf_counter()
     calibration = calibrated_view.calibration
-    dino_box_in_strip = convert_to_capture_coordinates(calibration.dino_box, calibrated_view, capture_area)
-    is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, dino_box_in_strip, now_seconds)
+    layout = StripLayout(
+        dino_box=convert_to_capture_coordinates(calibration.dino_box, calibrated_view, capture_area),
+        scan_area=convert_to_capture_coordinates(calibration.scan_area, calibrated_view, capture_area),
+        pixels_per_game_unit=calibration.pixels_per_game_unit,
+    )
+    obstacles = detect_obstacles(convert_to_gray(strip_image), layout)
+    speed_game_units_per_second = update_speed_estimate(session.speed_estimator, obstacles, captured_seconds)
+    is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
     if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
         forget_calibration(session)
     status = "Tracking dino. Esc quits." if is_dino_visible else "Dino not in its box; recalibrating if it stays away"
-    view = compose_debug_view(
-        strip_image,
-        dino_box_in_strip,
-        convert_to_capture_coordinates(calibration.scan_area, calibrated_view, capture_area),
-        build_readout(status, fps, calibration),
+    readout = build_readout(
+        status, fps, calibration, speed_game_units_per_second, estimate_time_to_collision_seconds(obstacles, speed_game_units_per_second)
     )
+    view = compose_debug_view(strip_image, layout.dino_box, layout.scan_area, readout, obstacles)
     show_overlay(session, view, capture_area)
 
 

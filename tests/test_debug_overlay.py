@@ -3,6 +3,7 @@ import pytest
 
 import config
 from calibration import PixelBox
+from vision import Obstacle
 from debug_overlay import (
     DebugReadout,
     FpsCounter,
@@ -10,6 +11,7 @@ from debug_overlay import (
     compose_debug_view,
     compose_status_view,
     do_boxes_overlap,
+    format_obstacle_label,
     format_readout_lines,
     record_frame,
 )
@@ -94,3 +96,28 @@ def test_overlay_on_maximized_window_never_covers_captured_area(protected_top_pi
     overlay_box = PixelBox(left, top, 700, 190 + config.OVERLAY_TITLE_BAR_ALLOWANCE_PIXELS)
     assert not do_boxes_overlap(overlay_box, protected_area)
     assert left >= 0 and top >= 0 and overlay_box.bottom <= SCREEN.bottom
+
+
+def make_obstacle(box: PixelBox, distance_game_units: float) -> Obstacle:
+    return Obstacle(
+        box=box,
+        distance_game_units=distance_game_units,
+        width_game_units=15.0,
+        height_game_units=27.0,
+        bottom_above_ground_game_units=0.0,
+        is_cut_off_by_scan_edge=False,
+    )
+
+
+def test_debug_view_draws_nearest_obstacle_in_its_own_color() -> None:
+    nearest_box = PixelBox(left=200, top=60, width=20, height=40)
+    farther_box = PixelBox(left=450, top=40, width=30, height=60)
+    obstacles = [make_obstacle(nearest_box, 100.0), make_obstacle(farther_box, 300.0)]
+    view = compose_debug_view(make_strip(), PixelBox(10, 60, 44, 47), PixelBox(10, 7, 600, 100), DebugReadout(status="ok"), obstacles)
+    image_part = view[PANEL_HEIGHT_PIXELS:]
+    assert tuple(image_part[nearest_box.bottom - 1, nearest_box.left + 10]) == config.OVERLAY_NEAREST_OBSTACLE_COLOR_BGR
+    assert tuple(image_part[farther_box.bottom - 1, farther_box.left + 15]) == config.OVERLAY_OBSTACLE_COLOR_BGR
+
+
+def test_obstacle_label_gives_distance_and_size_in_game_units() -> None:
+    assert format_obstacle_label(make_obstacle(PixelBox(0, 0, 1, 1), 123.4)) == "123u 15x27"
