@@ -242,6 +242,29 @@ def compute_scan_area(dino_box: PixelBox, pixels_per_game_unit: float, frame_sha
     return PixelBox(left=dino_box.left, top=top, width=right - dino_box.left, height=bottom - top)
 
 
+def compute_ground_line_search_area(dino_box: PixelBox, pixels_per_game_unit: float, frame_shape: tuple[int, ...]) -> PixelBox | None:
+    lowest_height_pixels = round(config.GROUND_LINE_SEARCH_LOWEST_GAME_UNITS * pixels_per_game_unit)
+    highest_height_pixels = round(config.GROUND_LINE_SEARCH_HIGHEST_GAME_UNITS * pixels_per_game_unit)
+    extra_width_pixels = round(config.GROUND_LINE_SEARCH_EXTRA_WIDTH_GAME_UNITS * pixels_per_game_unit)
+    search_area = PixelBox(
+        left=dino_box.left,
+        top=dino_box.bottom - highest_height_pixels,
+        width=dino_box.width + extra_width_pixels,
+        height=highest_height_pixels - lowest_height_pixels + 1,
+    )
+    return clip_box(search_area, PixelBox(left=0, top=0, width=frame_shape[1], height=frame_shape[0]))
+
+
+def is_dino_on_ground(gray_frame: np.ndarray, dino_box: PixelBox, pixels_per_game_unit: float) -> bool:
+    search_area = compute_ground_line_search_area(dino_box, pixels_per_game_unit, gray_frame.shape)
+    if search_area is None:
+        return False
+    background_level = find_background_level(gray_frame)
+    foreground_mask = build_foreground_mask(crop(gray_frame, search_area), background_level)
+    best_row_coverage = float((foreground_mask > 0).mean(axis=1).max())
+    return best_row_coverage >= config.MINIMUM_GROUND_LINE_COVERAGE
+
+
 def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | None:
     gray_frame = convert_to_gray(frame)
     gray_template = convert_to_gray(template)
@@ -249,6 +272,8 @@ def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | No
     if dino_match is None or dino_match.confidence < config.MINIMUM_CALIBRATION_CONFIDENCE:
         return None
     pixels_per_game_unit = estimate_pixels_per_game_unit(dino_match.box.height)
+    if not is_dino_on_ground(gray_frame, dino_match.box, pixels_per_game_unit):
+        return None
     return CalibrationResult(
         dino_box=dino_match.box,
         pixels_per_game_unit=pixels_per_game_unit,

@@ -162,3 +162,38 @@ def test_running_dino_in_same_window_still_calibrates(template: np.ndarray, is_n
     assert result.pixels_per_game_unit == pytest.approx(
         RUNNING_PIXELS_PER_GAME_UNIT_IN_1156_PIXEL_WINDOW, rel=SAME_WINDOW_SCALE_TOLERANCE_FRACTION
     )
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "dark_theme_game_over_2_02_px_per_unit.png",
+        "dark_theme_game_over_1_19_px_per_unit.png",
+        "dark_theme_cactus_small_pair_dino_jumping_2_02_px_per_unit.png",
+        "dark_theme_cactus_large_pair_2_02_px_per_unit.png",
+        "dark_theme_cactus_small_triple_1_19_px_per_unit.png",
+    ],
+)
+@pytest.mark.parametrize("is_night_mode", [False, True])
+def test_dino_in_mid_air_is_not_used_for_calibration(template: np.ndarray, file_name: str, is_night_mode: bool) -> None:
+    frame = cv2.imread(str(FIXTURES_DIRECTORY / file_name))
+    if is_night_mode:
+        frame = convert_to_night_mode(frame)
+    assert calibrate(frame, template) is None
+
+
+@pytest.mark.parametrize(
+    ("file_name", "expected_pixels_per_game_unit", "expected_baseline_y_pixels"),
+    [
+        ("dark_theme_cactus_small_single_2_02_px_per_unit.png", 2.021, 353),
+        ("dark_theme_cactus_large_then_small_2_02_px_per_unit.png", 2.021, 353),
+        ("dark_theme_cactus_small_single_1_19_px_per_unit.png", 1.191, 237),
+        ("dark_theme_cactus_mixed_group_1_19_px_per_unit.png", 1.191, 237),
+    ],
+)
+def test_grounded_running_dino_calibrates(
+    template: np.ndarray, file_name: str, expected_pixels_per_game_unit: float, expected_baseline_y_pixels: int
+) -> None:
+    result = calibrate_or_fail(cv2.imread(str(FIXTURES_DIRECTORY / file_name)), template)
+    assert result.pixels_per_game_unit == pytest.approx(expected_pixels_per_game_unit, rel=SAME_WINDOW_SCALE_TOLERANCE_FRACTION)
+    assert abs(result.ground_baseline_y_pixels - expected_baseline_y_pixels) <= POSITION_TOLERANCE_PIXELS
