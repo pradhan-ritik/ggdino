@@ -73,7 +73,7 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | --- | --- | --- | --- |
 | `dark_theme_intro_one_pixel_per_unit.png` | 1156 x 566 | 1.000 | Start screen |
 | `dark_theme_running_window_1156px_wide.png` | 1156 x 566 | 1.936 | Running, no obstacles |
-| `dark_theme_running_with_score_window_1156px_wide.png` | 1156 x 566 | 1.936 | Running, stars and moon |
+| `dark_theme_running_with_score_window_1156px_wide.png` | 1156 x 566 | 1.936 | Running, one large cactus, stars and moon |
 | `dark_theme_game_over_window_1156px_wide.png` | 1156 x 566 | 1.936 | Game over, dead dino overlapping a cactus |
 | `dark_theme_cactus_small_single_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | One small cactus |
 | `dark_theme_cactus_small_pair_dino_jumping_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Two small cacti, dino mid-jump |
@@ -83,6 +83,7 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `dark_theme_cactus_large_triple_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Three large cacti, dino mid-jump |
 | `dark_theme_cactus_large_then_small_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | A large cactus near the dino and a small one entering at the right edge |
 | `dark_theme_game_over_2_02_px_per_unit.png` | 1112 x 522 | 2.021 | Game over, dead dino in the air |
+| `dark_theme_running_stars_clouds_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Running, stars, clouds and score, no obstacles |
 | `dark_theme_cactus_small_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One small cactus |
 | `dark_theme_cactus_small_triple_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Three small cacti, dino mid-jump |
 | `dark_theme_cactus_large_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One large cactus |
