@@ -49,6 +49,8 @@ Quit with Esc (works from any window), `q` in the debug window, closing the debu
 
 The bot recalibrates when the window stops moving or resizing, and when the dino has been out of its box for a second. The second case matters because Chrome rescales the game to the window width when a run starts.
 
+Calibration only accepts a dino that matches the template with confidence 0.87 or higher. The standing and running dinos match at 0.90 to 1.0, but the game-over dino (X eyes, often overlapping the cactus it hit) matches at 0.72 to 0.82 and gives a scale a few percent off. So on the game-over screen the bot keeps looking for the dino and calibrates once the next run starts.
+
 ## Running on Wayland
 
 Run a nested X11 server with Xephyr, a lightweight window manager inside it, and both Chrome and the bot on that display:

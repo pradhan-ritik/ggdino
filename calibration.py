@@ -246,7 +246,7 @@ def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | No
     gray_frame = convert_to_gray(frame)
     gray_template = convert_to_gray(template)
     dino_match = locate_dino(gray_frame, gray_template)
-    if dino_match is None or dino_match.confidence < config.MINIMUM_MATCH_CONFIDENCE:
+    if dino_match is None or dino_match.confidence < config.MINIMUM_CALIBRATION_CONFIDENCE:
         return None
     pixels_per_game_unit = estimate_pixels_per_game_unit(dino_match.box.height)
     return CalibrationResult(
