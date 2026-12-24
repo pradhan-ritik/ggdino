@@ -139,3 +139,26 @@ def test_full_screen_frame_calibrates_quickly(template: np.ndarray) -> None:
 def test_missing_template_explains_how_to_capture(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="capture_template.py"):
         load_template(str(tmp_path / "missing.png"))
+
+
+RUNNING_PIXELS_PER_GAME_UNIT_IN_1156_PIXEL_WINDOW = 1.936
+SAME_WINDOW_SCALE_TOLERANCE_FRACTION = 0.01
+
+
+@pytest.mark.parametrize("is_night_mode", [False, True])
+def test_game_over_dino_is_not_used_for_calibration(template: np.ndarray, is_night_mode: bool) -> None:
+    frame = cv2.imread(str(FIXTURES_DIRECTORY / "dark_theme_game_over_window_1156px_wide.png"))
+    if is_night_mode:
+        frame = convert_to_night_mode(frame)
+    assert calibrate(frame, template) is None
+
+
+@pytest.mark.parametrize("is_night_mode", [False, True])
+def test_running_dino_in_same_window_still_calibrates(template: np.ndarray, is_night_mode: bool) -> None:
+    frame = cv2.imread(str(FIXTURES_DIRECTORY / "dark_theme_running_with_score_window_1156px_wide.png"))
+    if is_night_mode:
+        frame = convert_to_night_mode(frame)
+    result = calibrate_or_fail(frame, template)
+    assert result.pixels_per_game_unit == pytest.approx(
+        RUNNING_PIXELS_PER_GAME_UNIT_IN_1156_PIXEL_WINDOW, rel=SAME_WINDOW_SCALE_TOLERANCE_FRACTION
+    )
