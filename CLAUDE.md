@@ -133,7 +133,7 @@ If there is no GitHub remote or `gh` is not signed in, stop and tell me.
 Work in order. After each milestone, stop and tell me exactly what to test in the live game. Problems I find become new issues.
 
 - [x] **M1:** environment check, window picker, calibration, debug overlay
-- [ ] **M2:** obstacle detection and speed estimate, no key presses
+- [x] **M2:** obstacle detection and speed estimate, no key presses
   - Birds are deferred: M2 detects cacti only. Bird detection and real bird frames come back later in their own issue.
 - [ ] **M3:** jumping and ducking
 - [ ] **M4:** logging and tuning to reach the goal
