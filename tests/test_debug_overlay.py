@@ -3,6 +3,7 @@ import pytest
 
 import config
 from calibration import PixelBox
+from main import is_overlay_refresh_due
 from vision import Obstacle
 from debug_overlay import (
     DebugReadout,
@@ -121,3 +122,10 @@ def test_debug_view_draws_nearest_obstacle_in_its_own_color() -> None:
 
 def test_obstacle_label_gives_distance_and_size_in_game_units() -> None:
     assert format_obstacle_label(make_obstacle(PixelBox(0, 0, 1, 1), 123.4)) == "123u 15x27"
+
+
+def test_overlay_refresh_is_due_at_start_and_after_refresh_interval() -> None:
+    refresh_interval_seconds = 1.0 / config.OVERLAY_REFRESH_FPS
+    assert is_overlay_refresh_due(None, 5.0)
+    assert not is_overlay_refresh_due(5.0, 5.0 + refresh_interval_seconds / 2)
+    assert is_overlay_refresh_due(5.0, 5.0 + refresh_interval_seconds * 1.01)

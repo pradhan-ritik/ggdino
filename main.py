@@ -70,6 +70,8 @@ class BotSession:
     overlay_placement: tuple[int, int, int, int] | None = None
     fps_counter: FpsCounter = field(default_factory=FpsCounter)
     speed_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
+    last_overlay_refresh_seconds: float | None = None
+    has_overlay_pending_events: bool = False
 
 
 def read_session_type() -> str:
@@ -186,7 +188,24 @@ def show_overlay(session: BotSession, view: np.ndarray, protected_area: PixelBox
     cv2.imshow(config.OVERLAY_WINDOW_TITLE, view)
 
 
+def is_overlay_refresh_due(last_overlay_refresh_seconds: float | None, now_seconds: float) -> bool:
+    if last_overlay_refresh_seconds is None:
+        return True
+    return now_seconds - last_overlay_refresh_seconds >= 1.0 / config.OVERLAY_REFRESH_FPS
+
+
+def claim_overlay_refresh(session: BotSession) -> bool:
+    now_seconds = time.perf_counter()
+    if not is_overlay_refresh_due(session.last_overlay_refresh_seconds, now_seconds):
+        return False
+    session.last_overlay_refresh_seconds = now_seconds
+    session.has_overlay_pending_events = True
+    return True
+
+
 def show_status(session: BotSession, status: str, fps: float | None) -> None:
+    if not claim_overlay_refresh(session):
+        return
     show_overlay(session, compose_status_view(build_readout(status, fps)), convert_geometry_to_box(session.tracker.geometry))
 
 
@@ -265,6 +284,8 @@ def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
     if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
         forget_calibration(session)
+    if not claim_overlay_refresh(session):
+        return
     status = "Tracking dino. Esc quits." if is_dino_visible else "Dino not in its box; recalibrating if it stays away"
     readout = build_readout(
         status, fps, calibration, speed_game_units_per_second, estimate_time_to_collision_seconds(obstacles, speed_game_units_per_second)
@@ -273,18 +294,19 @@ def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     show_overlay(session, view, capture_area)
 
 
-def run_one_frame(session: BotSession) -> None:
+def run_one_frame(session: BotSession) -> bool:
     now_seconds = time.perf_counter()
-    fps = record_frame(session.fps_counter, now_seconds)
     refresh_window_tracking(session, now_seconds)
     if is_window_settling(session.tracker):
-        show_status(session, "Window moving; will recalibrate when it stops", fps)
-        return
+        show_status(session, "Window moving; will recalibrate when it stops", session.fps_counter.smoothed_fps)
+        return False
     calibrated_view = ensure_calibrated(session, now_seconds)
     if calibrated_view is None:
-        show_status(session, "Looking for the dino. Keep chrome://dino visible.", fps)
-        return
+        show_status(session, "Looking for the dino. Keep chrome://dino visible.", session.fps_counter.smoothed_fps)
+        return False
+    fps = record_frame(session.fps_counter, now_seconds)
     show_calibrated_frame(session, calibrated_view, fps, now_seconds)
+    return True
 
 
 def start_quit_hotkey_listener(quit_requested: threading.Event) -> keyboard.GlobalHotKeys:
@@ -328,7 +350,12 @@ def run_bot(window: WindowInfo, template: np.ndarray) -> None:
     cv2.namedWindow(config.OVERLAY_WINDOW_TITLE, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
     try:
         while not quit_requested.is_set():
-            run_one_frame(session)
+            has_captured_strip = run_one_frame(session)
+            if not session.has_overlay_pending_events:
+                if not has_captured_strip:
+                    time.sleep(config.IDLE_LOOP_SLEEP_SECONDS)
+                continue
+            session.has_overlay_pending_events = False
             if is_overlay_quit_key(cv2.waitKey(1)) or is_overlay_closed():
                 break
     finally:
