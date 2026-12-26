@@ -135,7 +135,7 @@ Work in order. After each milestone, stop and tell me exactly what to test in th
 - [x] **M1:** environment check, window picker, calibration, debug overlay
 - [x] **M2:** obstacle detection and speed estimate, no key presses
   - Birds are deferred: M2 detects cacti only. Bird detection and real bird frames come back later in their own issue.
-- [ ] **M3:** jumping and ducking
+- [x] **M3:** jumping and ducking
 - [ ] **M4:** logging and tuning to reach the goal
 
 Tick off a milestone here once I confirm it works.
