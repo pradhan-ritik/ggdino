@@ -6,7 +6,7 @@ from typing import Protocol
 from pynput import keyboard
 
 import config
-from vision import Obstacle, find_nearest_obstacle, list_obstacles_ahead
+from vision import Obstacle, ObstacleKind, find_nearest_obstacle, list_obstacles_ahead
 
 
 class KeyboardController(Protocol):
@@ -56,6 +56,11 @@ def release_keys_if_unfocused(key_sender: KeySender) -> None:
         release_all_keys(key_sender)
 
 
+def find_next_threat(obstacles: list[Obstacle]) -> Obstacle | None:
+    threats = [obstacle for obstacle in list_obstacles_ahead(obstacles) if obstacle.kind != ObstacleKind.HIGH_BIRD]
+    return find_nearest_obstacle(threats)
+
+
 def choose_decision_speed(speed_game_units_per_second: float | None) -> float:
     if speed_game_units_per_second is None or speed_game_units_per_second <= 0.0:
         return config.ASSUMED_STARTING_SPEED_GAME_UNITS_PER_SECOND
@@ -82,12 +87,25 @@ def choose_jump_time_to_collision_seconds(obstacle_width_game_units: float, spee
 def should_jump(obstacles: list[Obstacle], speed_game_units_per_second: float | None, is_dino_on_ground: bool) -> bool:
     if not is_dino_on_ground:
         return False
-    nearest_obstacle = find_nearest_obstacle(list_obstacles_ahead(obstacles))
-    if nearest_obstacle is None:
+    next_threat = find_next_threat(obstacles)
+    if next_threat is None or next_threat.kind == ObstacleKind.MID_BIRD:
         return False
     decision_speed = choose_decision_speed(speed_game_units_per_second)
-    time_to_collision_seconds = nearest_obstacle.distance_game_units / decision_speed
-    return time_to_collision_seconds <= choose_jump_time_to_collision_seconds(nearest_obstacle.width_game_units, decision_speed)
+    time_to_collision_seconds = next_threat.distance_game_units / decision_speed
+    return time_to_collision_seconds <= choose_jump_time_to_collision_seconds(next_threat.width_game_units, decision_speed)
+
+
+def should_duck(obstacles: list[Obstacle], speed_game_units_per_second: float | None) -> bool:
+    next_threat = find_next_threat(obstacles)
+    if next_threat is None or next_threat.kind != ObstacleKind.MID_BIRD:
+        return False
+    decision_speed = choose_decision_speed(speed_game_units_per_second)
+    return next_threat.distance_game_units / decision_speed <= config.DUCK_TIME_TO_COLLISION_SECONDS
+
+
+def compute_duck_duration_seconds(bird: Obstacle, speed_game_units_per_second: float) -> float:
+    distance_until_passed = bird.distance_game_units + bird.width_game_units + config.DUCKING_DINO_WIDTH_GAME_UNITS
+    return distance_until_passed / speed_game_units_per_second + config.DUCK_RELEASE_MARGIN_SECONDS
 
 
 class PlayerAction(Enum):
@@ -95,13 +113,15 @@ class PlayerAction(Enum):
     JUMP = "jump"
     AIRBORNE = "in the air"
     DROP = "dropping"
+    DUCK = "ducking"
 
 
 @dataclass
-class JumpState:
+class MovementState:
     pressed_seconds: float | None = None
     drop_at_seconds: float | None = None
     dropped_seconds: float | None = None
+    duck_until_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -112,8 +132,8 @@ class GameView:
     is_dino_in_place: bool
 
 
-def is_jump_key_due_for_release(jump_state: JumpState, now_seconds: float) -> bool:
-    return jump_state.pressed_seconds is None or now_seconds - jump_state.pressed_seconds >= config.JUMP_KEY_HOLD_SECONDS
+def is_jump_key_due_for_release(movement_state: MovementState, now_seconds: float) -> bool:
+    return movement_state.pressed_seconds is None or now_seconds - movement_state.pressed_seconds >= config.JUMP_KEY_HOLD_SECONDS
 
 
 def compute_drop_delay_seconds(obstacle: Obstacle, speed_game_units_per_second: float) -> float | None:
@@ -126,50 +146,68 @@ def compute_drop_delay_seconds(obstacle: Obstacle, speed_game_units_per_second: 
     return drop_delay_seconds
 
 
-def start_jump(key_sender: KeySender, jump_state: JumpState, game_view: GameView, now_seconds: float) -> PlayerAction:
-    nearest_obstacle = find_nearest_obstacle(list_obstacles_ahead(game_view.obstacles))
-    if nearest_obstacle is None or not press_key(key_sender, keyboard.Key.up):
+def start_jump(key_sender: KeySender, movement_state: MovementState, game_view: GameView, now_seconds: float) -> PlayerAction:
+    next_threat = find_next_threat(game_view.obstacles)
+    if next_threat is None or not press_key(key_sender, keyboard.Key.up):
         return PlayerAction.WAIT
-    drop_delay_seconds = compute_drop_delay_seconds(nearest_obstacle, choose_decision_speed(game_view.speed_game_units_per_second))
-    jump_state.pressed_seconds = now_seconds
-    jump_state.drop_at_seconds = None if drop_delay_seconds is None else now_seconds + drop_delay_seconds
+    drop_delay_seconds = compute_drop_delay_seconds(next_threat, choose_decision_speed(game_view.speed_game_units_per_second))
+    movement_state.pressed_seconds = now_seconds
+    movement_state.drop_at_seconds = None if drop_delay_seconds is None else now_seconds + drop_delay_seconds
     return PlayerAction.JUMP
 
 
-def is_drop_due(jump_state: JumpState, now_seconds: float) -> bool:
-    return jump_state.drop_at_seconds is not None and now_seconds >= jump_state.drop_at_seconds
+def is_drop_due(movement_state: MovementState, now_seconds: float) -> bool:
+    return movement_state.drop_at_seconds is not None and now_seconds >= movement_state.drop_at_seconds
 
 
-def start_drop(key_sender: KeySender, jump_state: JumpState, now_seconds: float) -> PlayerAction:
-    jump_state.drop_at_seconds = None
+def start_drop(key_sender: KeySender, movement_state: MovementState, now_seconds: float) -> PlayerAction:
+    movement_state.drop_at_seconds = None
     if not press_key(key_sender, keyboard.Key.down):
         return PlayerAction.AIRBORNE
-    jump_state.dropped_seconds = now_seconds
+    movement_state.dropped_seconds = now_seconds
     return PlayerAction.DROP
 
 
-def is_dropping(jump_state: JumpState, now_seconds: float) -> bool:
-    if jump_state.dropped_seconds is None:
+def is_dropping(movement_state: MovementState, now_seconds: float) -> bool:
+    if movement_state.dropped_seconds is None:
         return False
-    return now_seconds - jump_state.dropped_seconds < config.SECONDS_FROM_DROP_PRESS_TO_LANDING
+    return now_seconds - movement_state.dropped_seconds < config.SECONDS_FROM_DROP_PRESS_TO_LANDING
 
 
-def finish_drop(key_sender: KeySender, jump_state: JumpState) -> None:
-    jump_state.dropped_seconds = None
+def start_duck(key_sender: KeySender, movement_state: MovementState, game_view: GameView, now_seconds: float) -> PlayerAction:
+    next_threat = find_next_threat(game_view.obstacles)
+    if next_threat is None or not press_key(key_sender, keyboard.Key.down):
+        return PlayerAction.WAIT
+    duck_duration_seconds = compute_duck_duration_seconds(next_threat, choose_decision_speed(game_view.speed_game_units_per_second))
+    movement_state.duck_until_seconds = now_seconds + duck_duration_seconds
+    return PlayerAction.DUCK
+
+
+def is_ducking(movement_state: MovementState, now_seconds: float) -> bool:
+    return movement_state.duck_until_seconds is not None and now_seconds < movement_state.duck_until_seconds
+
+
+def finish_drop_or_duck(key_sender: KeySender, movement_state: MovementState) -> None:
+    movement_state.dropped_seconds = None
+    movement_state.duck_until_seconds = None
     release_key(key_sender, keyboard.Key.down)
 
 
-def play_frame(key_sender: KeySender, jump_state: JumpState, game_view: GameView, now_seconds: float) -> PlayerAction:
-    if not is_jump_key_due_for_release(jump_state, now_seconds):
+def play_frame(key_sender: KeySender, movement_state: MovementState, game_view: GameView, now_seconds: float) -> PlayerAction:
+    if not is_jump_key_due_for_release(movement_state, now_seconds):
         return PlayerAction.JUMP
     release_key(key_sender, keyboard.Key.up)
-    if is_dropping(jump_state, now_seconds):
+    if is_dropping(movement_state, now_seconds):
         return PlayerAction.DROP
-    finish_drop(key_sender, jump_state)
+    if is_ducking(movement_state, now_seconds):
+        return PlayerAction.DUCK
+    finish_drop_or_duck(key_sender, movement_state)
     if not game_view.is_dino_in_place:
-        return start_drop(key_sender, jump_state, now_seconds) if is_drop_due(jump_state, now_seconds) else PlayerAction.AIRBORNE
+        return start_drop(key_sender, movement_state, now_seconds) if is_drop_due(movement_state, now_seconds) else PlayerAction.AIRBORNE
     if not game_view.are_obstacles_moving:
         return PlayerAction.WAIT
+    if should_duck(game_view.obstacles, game_view.speed_game_units_per_second):
+        return start_duck(key_sender, movement_state, game_view, now_seconds)
     if not should_jump(game_view.obstacles, game_view.speed_game_units_per_second, is_dino_on_ground=True):
         return PlayerAction.WAIT
-    return start_jump(key_sender, jump_state, game_view, now_seconds)
+    return start_jump(key_sender, movement_state, game_view, now_seconds)

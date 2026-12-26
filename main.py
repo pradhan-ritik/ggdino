@@ -23,7 +23,7 @@ from calibration import (
     scale_template_to_calibration,
     translate_box,
 )
-from control import GameView, JumpState, KeySender, PlayerAction, play_frame, release_all_keys, release_keys_if_unfocused
+from control import GameView, KeySender, MovementState, PlayerAction, find_next_threat, is_ducking, play_frame, release_all_keys, release_keys_if_unfocused
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from screen_capture import capture_region, create_screen_grabber
 from vision import (
@@ -31,9 +31,7 @@ from vision import (
     StripLayout,
     detect_obstacles,
     estimate_time_to_collision_seconds,
-    find_nearest_obstacle,
     is_any_obstacle_moving,
-    list_obstacles_ahead,
     read_obstacle_speed,
     update_obstacle_speeds,
 )
@@ -85,7 +83,7 @@ class BotSession:
     obstacle_speeds: ObstacleSpeeds = field(default_factory=ObstacleSpeeds)
     last_overlay_refresh_seconds: float | None = None
     has_overlay_pending_events: bool = False
-    jump_state: JumpState = field(default_factory=JumpState)
+    movement_state: MovementState = field(default_factory=MovementState)
 
 
 def read_session_type() -> str:
@@ -276,7 +274,8 @@ def check_dino_still_in_place(session: BotSession, calibrated_view: CalibratedVi
     is_dino_visible = calibrated_view.scaled_template is not None and is_dino_present(
         strip_image, dino_box_in_strip, calibrated_view.scaled_template, calibrated_view.calibration.pixels_per_game_unit
     )
-    session.dino_missing_since_seconds = track_dino_absence(session.dino_missing_since_seconds, is_dino_visible, now_seconds)
+    is_dino_accounted_for = is_dino_visible or is_ducking(session.movement_state, now_seconds)
+    session.dino_missing_since_seconds = track_dino_absence(session.dino_missing_since_seconds, is_dino_accounted_for, now_seconds)
     return is_dino_visible
 
 
@@ -297,8 +296,8 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     )
     obstacles = detect_obstacles(convert_to_gray(strip_image), layout)
     update_obstacle_speeds(session.obstacle_speeds, obstacles, captured_seconds)
-    nearest_obstacle_ahead = find_nearest_obstacle(list_obstacles_ahead(obstacles))
-    speed_game_units_per_second = read_obstacle_speed(session.obstacle_speeds, nearest_obstacle_ahead, captured_seconds)
+    next_threat = find_next_threat(obstacles)
+    speed_game_units_per_second = read_obstacle_speed(session.obstacle_speeds, next_threat, captured_seconds)
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
     game_view = GameView(
         obstacles=obstacles,
@@ -306,7 +305,7 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         are_obstacles_moving=is_any_obstacle_moving(session.obstacle_speeds, captured_seconds),
         is_dino_in_place=is_dino_visible,
     )
-    action = play_frame(session.key_sender, session.jump_state, game_view, time.perf_counter())
+    action = play_frame(session.key_sender, session.movement_state, game_view, time.perf_counter())
     if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
         forget_calibration(session)
     if not claim_overlay_refresh(session):
