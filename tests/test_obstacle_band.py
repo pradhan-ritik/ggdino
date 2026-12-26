@@ -35,9 +35,10 @@ def build_layout(calibration: CalibrationResult) -> StripLayout:
 def build_band_mask(frame: np.ndarray, template: np.ndarray) -> tuple[np.ndarray, PixelBox]:
     calibration = calibrate(frame, template)
     assert calibration is not None
-    obstacle_band = compute_obstacle_band(build_layout(calibration))
+    layout = build_layout(calibration)
+    obstacle_band = compute_obstacle_band(layout)
     assert obstacle_band is not None
-    return build_obstacle_band_mask(convert_to_gray(frame), obstacle_band), obstacle_band
+    return build_obstacle_band_mask(convert_to_gray(frame), obstacle_band, layout), obstacle_band
 
 
 @pytest.mark.parametrize("file_name", FRAMES_WITHOUT_OBSTACLES)

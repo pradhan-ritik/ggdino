@@ -121,8 +121,13 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `dark_theme_cactus_large_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One large cactus |
 | `dark_theme_cactus_mixed_group_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Group of large and small cacti |
 | `dark_theme_cactus_small_then_small_pair_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One small cactus, then two small cacti |
+| `real_night_cactus_large_group_clouds_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | Night mode, a group of large cacti, clouds |
+| `real_night_fade_background_65_high_bird_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | Start of the fade to night, a high bird |
+| `real_night_fade_background_222_high_bird_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | End of the fade to night, a high bird |
 | `dark_theme_game_over_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Game over, dead dino in the air |
 
 Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
 
-Night mode inverts the canvas, so tests cover it by inverting these frames (`255 - frame`) and by blending toward the inverted frame to imitate the fade. No real night-mode frame is saved yet, because the runs used to capture these frames ended before the score reached night mode. Birds are deferred to issue #22.
+In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the dino's own column, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 610 page, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
+
+Birds are deferred to issue #22.

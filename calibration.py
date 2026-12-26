@@ -265,9 +265,32 @@ def is_dino_on_ground(gray_frame: np.ndarray, dino_box: PixelBox, pixels_per_gam
     return best_row_coverage >= config.MINIMUM_GROUND_LINE_COVERAGE
 
 
+def find_most_common_level(gray_image: np.ndarray) -> int:
+    step_pixels = config.BACKGROUND_SAMPLE_STEP_PIXELS
+    return int(np.argmax(np.bincount(gray_image[::step_pixels, ::step_pixels].ravel(), minlength=256)))
+
+
+def has_template_background(gray_image: np.ndarray, gray_template: np.ndarray) -> bool:
+    level_difference = abs(find_most_common_level(gray_image) - find_background_level(gray_template))
+    return level_difference <= config.BACKGROUND_LEVEL_TOLERANCE
+
+
+def repaint_background(gray_image: np.ndarray, gray_template: np.ndarray) -> np.ndarray:
+    background_level = np.full_like(gray_image, find_most_common_level(gray_image))
+    is_background = cv2.absdiff(gray_image, background_level) <= config.BACKGROUND_LEVEL_TOLERANCE
+    return np.where(is_background, find_background_level(gray_template), gray_image).astype(np.uint8)
+
+
 def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | None:
     gray_frame = convert_to_gray(frame)
     gray_template = convert_to_gray(template)
+    calibration = calibrate_gray_frame(gray_frame, gray_template)
+    if calibration is not None or has_template_background(gray_frame, gray_template):
+        return calibration
+    return calibrate_gray_frame(repaint_background(gray_frame, gray_template), gray_template)
+
+
+def calibrate_gray_frame(gray_frame: np.ndarray, gray_template: np.ndarray) -> CalibrationResult | None:
     dino_match = locate_dino(gray_frame, gray_template)
     if dino_match is None or dino_match.confidence < config.MINIMUM_CALIBRATION_CONFIDENCE:
         return None
@@ -278,7 +301,7 @@ def calibrate(frame: np.ndarray, template: np.ndarray) -> CalibrationResult | No
         dino_box=dino_match.box,
         pixels_per_game_unit=pixels_per_game_unit,
         ground_baseline_y_pixels=dino_match.box.bottom,
-        scan_area=compute_scan_area(dino_match.box, pixels_per_game_unit, frame.shape),
+        scan_area=compute_scan_area(dino_match.box, pixels_per_game_unit, gray_frame.shape),
         match_confidence=dino_match.confidence,
     )
 
@@ -331,4 +354,11 @@ def measure_dino_presence(image: np.ndarray, expected_dino_box: PixelBox, scaled
 
 def is_dino_present(image: np.ndarray, expected_dino_box: PixelBox, scaled_template: np.ndarray, pixels_per_game_unit: float) -> bool:
     presence_confidence = measure_dino_presence(image, expected_dino_box, scaled_template, pixels_per_game_unit)
-    return presence_confidence >= config.MINIMUM_DINO_PRESENCE_CONFIDENCE
+    if presence_confidence >= config.MINIMUM_DINO_PRESENCE_CONFIDENCE:
+        return True
+    gray_image = convert_to_gray(image)
+    if has_template_background(gray_image, scaled_template):
+        return False
+    repainted_image = repaint_background(gray_image, scaled_template)
+    repainted_confidence = measure_dino_presence(repainted_image, expected_dino_box, scaled_template, pixels_per_game_unit)
+    return repainted_confidence >= config.MINIMUM_DINO_PRESENCE_CONFIDENCE
