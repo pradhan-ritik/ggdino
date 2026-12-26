@@ -181,7 +181,7 @@ def start_drop(key_sender: KeySender, movement_state: MovementState, now_seconds
 def is_dropping(movement_state: MovementState, now_seconds: float) -> bool:
     if movement_state.dropped_seconds is None:
         return False
-    return now_seconds - movement_state.dropped_seconds < config.SECONDS_FROM_DROP_PRESS_TO_LANDING
+    return now_seconds - movement_state.dropped_seconds < config.DROP_KEY_HOLD_SECONDS
 
 
 def start_duck(key_sender: KeySender, movement_state: MovementState, game_view: GameView, now_seconds: float) -> PlayerAction:
