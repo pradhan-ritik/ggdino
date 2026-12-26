@@ -123,14 +123,14 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `dark_theme_cactus_large_single_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One large cactus |
 | `dark_theme_cactus_mixed_group_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Group of large and small cacti |
 | `dark_theme_cactus_small_then_small_pair_1_19_px_per_unit.png` | 656 x 522 | 1.191 | One small cactus, then two small cacti |
-| `real_night_cactus_large_group_clouds_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | Night mode, a group of large cacti, clouds |
-| `real_night_fade_background_65_high_bird_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | Start of the fade to night, a high bird |
-| `real_night_fade_background_222_high_bird_2_00_px_per_unit.png` | 1200 x 610 | 2.000 | End of the fade to night, a high bird |
+| `real_night_cactus_large_group_clouds_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Night mode, a group of large cacti, clouds |
+| `real_night_fade_background_65_high_bird_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Start of the fade to night, a high bird |
+| `real_night_fade_background_222_high_bird_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | End of the fade to night, a high bird |
 | `dark_theme_game_over_1_19_px_per_unit.png` | 656 x 522 | 1.191 | Game over, dead dino in the air |
 
 Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
 
-In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the dino's own column, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 610 page, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
+In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the dino's own column, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 390, the page above the debug window, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
 
 Birds are 42 units wide, and 26 tall with the wings up or 30 with them down. The bottom edge, measured from the ground line, is:
 
@@ -140,5 +140,5 @@ Birds are 42 units wide, and 26 tall with the wings up or 30 with them down. The
 | Mid | 30 | 20 |
 | High | 55 | 45 |
 
-A low bird overlaps the ground, so its bottom edge is worked out from its top edge and wing position. It is told apart from cacti by its width. Birds move up to about 50 units/s faster or slower than cacti, so the two have separate speed estimates. The `dark_theme_bird_*` and `real_night_bird_*` fixtures (1200 x 610, 2.000 px/unit) cover every height and wing position.
+A low bird overlaps the ground, so its bottom edge is worked out from its top edge and wing position. It is told apart from cacti by its width. Birds move up to about 50 units/s faster or slower than cacti, so the two have separate speed estimates. The `dark_theme_bird_*` and `real_night_bird_*` fixtures (1200 x 390, 2.000 px/unit) cover every height and wing position.
 
