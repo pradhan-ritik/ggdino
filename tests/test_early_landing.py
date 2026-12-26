@@ -8,6 +8,7 @@ from obstacle_builders import make_obstacle
 
 SPEED = 500.0
 FRAME_SECONDS = 0.005
+FASTEST_MEASURED_LANDING_AFTER_DROP_SECONDS = 0.15
 
 
 @pytest.mark.parametrize("width", [15, 23, 32, 48, 73])
@@ -38,7 +39,7 @@ def play_whole_jump(landing_seconds: float) -> tuple[RecordingKeyboard, list[Pla
     return recording_keyboard, actions
 
 
-def test_jump_presses_down_once_and_releases_it_after_landing() -> None:
+def test_jump_presses_down_once_and_releases_it() -> None:
     recording_keyboard, actions = play_whole_jump(landing_seconds=0.35)
     assert recording_keyboard.events == [("press", Key.up), ("release", Key.up), ("press", Key.down), ("release", Key.down)]
     assert actions[-1] == PlayerAction.WAIT
@@ -47,3 +48,7 @@ def test_jump_presses_down_once_and_releases_it_after_landing() -> None:
 def test_down_is_not_pressed_after_the_dino_has_landed() -> None:
     recording_keyboard, _ = play_whole_jump(landing_seconds=0.12)
     assert ("press", Key.down) not in recording_keyboard.events
+
+
+def test_down_is_released_before_the_dino_lands() -> None:
+    assert config.DROP_KEY_HOLD_SECONDS < FASTEST_MEASURED_LANDING_AFTER_DROP_SECONDS
