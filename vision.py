@@ -1,5 +1,6 @@
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from enum import Enum
 
 import numpy as np
 
@@ -80,6 +81,13 @@ def build_obstacle_band_mask(gray_strip: np.ndarray, obstacle_band: PixelBox, la
     return build_sprite_mask(crop(gray_strip, obstacle_band), sprite_level, background_level)
 
 
+class ObstacleKind(Enum):
+    CACTUS = "cactus"
+    LOW_BIRD = "low bird"
+    MID_BIRD = "mid bird"
+    HIGH_BIRD = "high bird"
+
+
 @dataclass(frozen=True)
 class Obstacle:
     box: PixelBox
@@ -88,6 +96,7 @@ class Obstacle:
     height_game_units: float
     bottom_above_ground_game_units: float
     is_cut_off_by_scan_edge: bool
+    kind: ObstacleKind = ObstacleKind.CACTUS
 
 
 @dataclass(frozen=True)
@@ -126,6 +135,45 @@ def measure_span_box(band_mask: np.ndarray, span: ColumnSpan, obstacle_band: Pix
     )
 
 
+def is_low_bird(obstacle: Obstacle) -> bool:
+    width_error_game_units = abs(obstacle.width_game_units - config.BIRD_WIDTH_GAME_UNITS)
+    if width_error_game_units > config.BIRD_WIDTH_TOLERANCE_GAME_UNITS:
+        return False
+    top_above_ground_game_units = obstacle.bottom_above_ground_game_units + obstacle.height_game_units
+    return (
+        config.LOWEST_LOW_BIRD_TOP_ABOVE_GROUND_GAME_UNITS
+        <= top_above_ground_game_units
+        <= config.HIGHEST_LOW_BIRD_TOP_ABOVE_GROUND_GAME_UNITS
+    )
+
+
+def classify_obstacle(obstacle: Obstacle) -> ObstacleKind:
+    if obstacle.bottom_above_ground_game_units >= config.HIGH_BIRD_MINIMUM_BOTTOM_ABOVE_GROUND_GAME_UNITS:
+        return ObstacleKind.HIGH_BIRD
+    if obstacle.bottom_above_ground_game_units >= config.MID_BIRD_MINIMUM_BOTTOM_ABOVE_GROUND_GAME_UNITS:
+        return ObstacleKind.MID_BIRD
+    if is_low_bird(obstacle):
+        return ObstacleKind.LOW_BIRD
+    return ObstacleKind.CACTUS
+
+
+def restore_low_bird_height(obstacle: Obstacle) -> Obstacle:
+    top_above_ground_game_units = obstacle.bottom_above_ground_game_units + obstacle.height_game_units
+    are_wings_up = top_above_ground_game_units >= config.LOW_BIRD_WINGS_UP_MINIMUM_TOP_ABOVE_GROUND_GAME_UNITS
+    height_game_units = config.BIRD_WINGS_UP_HEIGHT_GAME_UNITS if are_wings_up else config.BIRD_WINGS_DOWN_HEIGHT_GAME_UNITS
+    return replace(
+        obstacle,
+        height_game_units=height_game_units,
+        bottom_above_ground_game_units=top_above_ground_game_units - height_game_units,
+    )
+
+
+def label_obstacle(obstacle: Obstacle) -> Obstacle:
+    kind = classify_obstacle(obstacle)
+    labeled_obstacle = replace(obstacle, kind=kind)
+    return restore_low_bird_height(labeled_obstacle) if kind == ObstacleKind.LOW_BIRD else labeled_obstacle
+
+
 def describe_obstacle(box: PixelBox, layout: StripLayout, obstacle_band: PixelBox) -> Obstacle:
     pixels_per_game_unit = layout.pixels_per_game_unit
     ground_line_y_pixels = find_ground_line_y_pixels(layout)
@@ -153,7 +201,7 @@ def detect_obstacles(gray_strip: np.ndarray, layout: StripLayout) -> list[Obstac
     for span in group_occupied_columns(occupied_columns, largest_gap_pixels):
         box = measure_span_box(band_mask, span, obstacle_band)
         if is_large_enough_to_be_obstacle(box, layout.pixels_per_game_unit):
-            obstacles.append(describe_obstacle(box, layout, obstacle_band))
+            obstacles.append(label_obstacle(describe_obstacle(box, layout, obstacle_band)))
     return obstacles
 
 
@@ -358,6 +406,35 @@ def update_speed_estimate(estimator: SpeedEstimator, obstacles: list[Obstacle], 
     if speed_sample is not None:
         accept_speed_sample(estimator, speed_sample, now_seconds)
     return read_current_speed(estimator, now_seconds)
+
+
+@dataclass
+class ObstacleSpeeds:
+    cactus_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
+    bird_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
+
+
+def update_obstacle_speeds(speeds: ObstacleSpeeds, obstacles: list[Obstacle], now_seconds: float) -> None:
+    cacti = [obstacle for obstacle in obstacles if obstacle.kind == ObstacleKind.CACTUS]
+    birds = [obstacle for obstacle in obstacles if obstacle.kind != ObstacleKind.CACTUS]
+    update_speed_estimate(speeds.cactus_estimator, cacti, now_seconds)
+    update_speed_estimate(speeds.bird_estimator, birds, now_seconds)
+
+
+def read_obstacle_speed(speeds: ObstacleSpeeds, obstacle: Obstacle | None, now_seconds: float) -> float | None:
+    cactus_speed = read_current_speed(speeds.cactus_estimator, now_seconds)
+    bird_speed = read_current_speed(speeds.bird_estimator, now_seconds)
+    if obstacle is not None and obstacle.kind != ObstacleKind.CACTUS:
+        return cactus_speed if bird_speed is None else bird_speed
+    return bird_speed if cactus_speed is None else cactus_speed
+
+
+def is_any_obstacle_moving(speeds: ObstacleSpeeds, now_seconds: float) -> bool:
+    return are_obstacles_moving(speeds.cactus_estimator, now_seconds) or are_obstacles_moving(speeds.bird_estimator, now_seconds)
+
+
+def list_obstacles_ahead(obstacles: list[Obstacle]) -> list[Obstacle]:
+    return [obstacle for obstacle in obstacles if obstacle.distance_game_units > config.SMALLEST_TRACKABLE_DISTANCE_GAME_UNITS]
 
 
 def find_nearest_obstacle(obstacles: list[Obstacle]) -> Obstacle | None:

@@ -104,7 +104,7 @@ def pad_to_width(image: np.ndarray, width_pixels: int) -> np.ndarray:
 
 
 def format_obstacle_label(obstacle: Obstacle) -> str:
-    return f"{obstacle.distance_game_units:.0f}u {obstacle.width_game_units:.0f}x{obstacle.height_game_units:.0f}"
+    return f"{obstacle.kind.value} {obstacle.distance_game_units:.0f}u {obstacle.width_game_units:.0f}x{obstacle.height_game_units:.0f}"
 
 
 def draw_obstacle(image: np.ndarray, obstacle: Obstacle, color_bgr: tuple[int, int, int]) -> None:

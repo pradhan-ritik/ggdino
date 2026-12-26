@@ -121,7 +121,7 @@ def test_debug_view_draws_nearest_obstacle_in_its_own_color() -> None:
 
 
 def test_obstacle_label_gives_distance_and_size_in_game_units() -> None:
-    assert format_obstacle_label(make_obstacle(PixelBox(0, 0, 1, 1), 123.4)) == "123u 15x27"
+    assert format_obstacle_label(make_obstacle(PixelBox(0, 0, 1, 1), 123.4)) == "cactus 123u 15x27"
 
 
 def test_overlay_refresh_is_due_at_start_and_after_refresh_interval() -> None:

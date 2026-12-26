@@ -26,7 +26,17 @@ from calibration import (
 from control import GameView, JumpState, KeySender, PlayerAction, play_frame, release_all_keys, release_keys_if_unfocused
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from screen_capture import capture_region, create_screen_grabber
-from vision import SpeedEstimator, StripLayout, are_obstacles_moving, detect_obstacles, estimate_time_to_collision_seconds, update_speed_estimate
+from vision import (
+    ObstacleSpeeds,
+    StripLayout,
+    detect_obstacles,
+    estimate_time_to_collision_seconds,
+    find_nearest_obstacle,
+    is_any_obstacle_moving,
+    list_obstacles_ahead,
+    read_obstacle_speed,
+    update_obstacle_speeds,
+)
 from window import (
     WindowGeometry,
     WindowInfo,
@@ -72,7 +82,7 @@ class BotSession:
     dino_missing_since_seconds: float | None = None
     overlay_placement: tuple[int, int, int, int] | None = None
     fps_counter: FpsCounter = field(default_factory=FpsCounter)
-    speed_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
+    obstacle_speeds: ObstacleSpeeds = field(default_factory=ObstacleSpeeds)
     last_overlay_refresh_seconds: float | None = None
     has_overlay_pending_events: bool = False
     jump_state: JumpState = field(default_factory=JumpState)
@@ -231,7 +241,7 @@ def has_dino_been_missing_too_long(dino_missing_since_seconds: float | None, now
 
 def forget_calibration(session: BotSession) -> None:
     session.calibrated_view = None
-    session.speed_estimator = SpeedEstimator()
+    session.obstacle_speeds = ObstacleSpeeds()
     session.last_calibration_attempt_seconds = None
     session.dino_missing_since_seconds = None
 
@@ -286,12 +296,14 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         pixels_per_game_unit=calibration.pixels_per_game_unit,
     )
     obstacles = detect_obstacles(convert_to_gray(strip_image), layout)
-    speed_game_units_per_second = update_speed_estimate(session.speed_estimator, obstacles, captured_seconds)
+    update_obstacle_speeds(session.obstacle_speeds, obstacles, captured_seconds)
+    nearest_obstacle_ahead = find_nearest_obstacle(list_obstacles_ahead(obstacles))
+    speed_game_units_per_second = read_obstacle_speed(session.obstacle_speeds, nearest_obstacle_ahead, captured_seconds)
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
     game_view = GameView(
         obstacles=obstacles,
         speed_game_units_per_second=speed_game_units_per_second,
-        are_obstacles_moving=are_obstacles_moving(session.speed_estimator, captured_seconds),
+        are_obstacles_moving=is_any_obstacle_moving(session.obstacle_speeds, captured_seconds),
         is_dino_in_place=is_dino_visible,
     )
     action = play_frame(session.key_sender, session.jump_state, game_view, time.perf_counter())
