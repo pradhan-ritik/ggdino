@@ -37,7 +37,7 @@ def build_band_mask(frame: np.ndarray, template: np.ndarray) -> tuple[np.ndarray
     assert calibration is not None
     obstacle_band = compute_obstacle_band(build_layout(calibration))
     assert obstacle_band is not None
-    return build_obstacle_band_mask(convert_to_gray(frame), obstacle_band), obstacle_band
+    return build_obstacle_band_mask(convert_to_gray(frame), obstacle_band, calibration.dino_box), obstacle_band
 
 
 @pytest.mark.parametrize("file_name", FRAMES_WITHOUT_OBSTACLES)

@@ -28,6 +28,20 @@ def build_obstacle_mask(gray_strip: np.ndarray) -> np.ndarray:
     return np.where(contrast > threshold, 255, 0).astype(np.uint8)
 
 
+def sample_sprite_level(dino_column: np.ndarray, background_level: int) -> int | None:
+    level_counts = np.bincount(dino_column.ravel(), minlength=256)
+    lowest_background_level = max(0, background_level - config.BACKGROUND_LEVEL_TOLERANCE)
+    level_counts[lowest_background_level : background_level + config.BACKGROUND_LEVEL_TOLERANCE + 1] = 0
+    if not level_counts.any():
+        return None
+    return int(np.argmax(level_counts))
+
+
+def build_sprite_mask(gray_strip: np.ndarray, sprite_level: int, background_level: int) -> np.ndarray:
+    largest_difference = (1 - config.OBSTACLE_CONTRAST_FRACTION_OF_STRONGEST) * abs(sprite_level - background_level)
+    return np.where(measure_contrast(gray_strip, sprite_level) < largest_difference, 255, 0).astype(np.uint8)
+
+
 @dataclass(frozen=True)
 class StripLayout:
     dino_box: PixelBox
@@ -53,8 +67,16 @@ def compute_obstacle_band(layout: StripLayout) -> PixelBox | None:
     )
 
 
-def build_obstacle_band_mask(gray_strip: np.ndarray, obstacle_band: PixelBox) -> np.ndarray:
-    return crop(build_obstacle_mask(gray_strip), obstacle_band)
+def crop_dino_column(gray_strip: np.ndarray, dino_box: PixelBox) -> np.ndarray:
+    return gray_strip[:, max(0, dino_box.left) : max(0, dino_box.right)]
+
+
+def build_obstacle_band_mask(gray_strip: np.ndarray, obstacle_band: PixelBox, dino_box: PixelBox) -> np.ndarray:
+    background_level = sample_background_level(gray_strip)
+    sprite_level = sample_sprite_level(crop_dino_column(gray_strip, dino_box), background_level)
+    if sprite_level is None:
+        return crop(build_obstacle_mask(gray_strip), obstacle_band)
+    return build_sprite_mask(crop(gray_strip, obstacle_band), sprite_level, background_level)
 
 
 @dataclass(frozen=True)
@@ -123,7 +145,7 @@ def detect_obstacles(gray_strip: np.ndarray, layout: StripLayout) -> list[Obstac
     obstacle_band = compute_obstacle_band(layout)
     if obstacle_band is None:
         return []
-    band_mask = build_obstacle_band_mask(gray_strip, obstacle_band)
+    band_mask = build_obstacle_band_mask(gray_strip, obstacle_band, layout.dino_box)
     occupied_columns = np.nonzero(band_mask.any(axis=0))[0]
     largest_gap_pixels = round(config.LARGEST_GAP_WITHIN_OBSTACLE_GAME_UNITS * layout.pixels_per_game_unit)
     obstacles = []
