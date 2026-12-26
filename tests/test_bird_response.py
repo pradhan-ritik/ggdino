@@ -14,6 +14,7 @@ from vision import Obstacle, ObstacleKind
 SPEED = 500.0
 FRAME_SECONDS = 0.005
 NEAR_DISTANCE = SPEED * 0.1
+LATEST_WORKABLE_DUCK_SECONDS = 0.15
 
 
 @pytest.fixture
@@ -62,7 +63,7 @@ def test_duck_is_held_until_the_bird_has_passed_and_own_body_is_ignored(key_send
     actions = play_past(key_sender, make_bird(ObstacleKind.MID_BIRD, 150), seconds=1.0)
     ducking_seconds = [now_seconds for now_seconds, action in actions if action == PlayerAction.DUCK]
     bird_passed_seconds = (150 + 42 + config.DUCKING_DINO_WIDTH_GAME_UNITS) / SPEED
-    assert ducking_seconds[0] <= 150 / SPEED - config.INPUT_LATENCY_SECONDS
+    assert ducking_seconds[0] <= 150 / SPEED - LATEST_WORKABLE_DUCK_SECONDS
     assert ducking_seconds[-1] >= bird_passed_seconds - FRAME_SECONDS
     assert recording_keyboard.events == [("press", Key.down), ("release", Key.down)]
 
