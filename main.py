@@ -23,6 +23,7 @@ from calibration import (
     scale_template_to_calibration,
     translate_box,
 )
+from control import KeySender, release_all_keys, release_keys_if_unfocused
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from screen_capture import capture_region, create_screen_grabber
 from vision import SpeedEstimator, StripLayout, detect_obstacles, estimate_time_to_collision_seconds, update_speed_estimate
@@ -32,6 +33,7 @@ from window import (
     WindowTracker,
     choose_window,
     is_geometry_check_due,
+    is_window_focused,
     is_window_settling,
     list_open_windows,
     open_native_window,
@@ -64,6 +66,7 @@ class BotSession:
     screen_grabber: mss.MSS
     screen_box: PixelBox
     template: np.ndarray
+    key_sender: KeySender
     calibrated_view: CalibratedView | None = None
     last_calibration_attempt_seconds: float | None = None
     dino_missing_since_seconds: float | None = None
@@ -296,6 +299,7 @@ def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
 
 def run_one_frame(session: BotSession) -> bool:
     now_seconds = time.perf_counter()
+    release_keys_if_unfocused(session.key_sender)
     refresh_window_tracking(session, now_seconds)
     if is_window_settling(session.tracker):
         show_status(session, "Window moving; will recalibrate when it stops", session.fps_counter.smoothed_fps)
@@ -333,21 +337,18 @@ def is_overlay_closed() -> bool:
 
 def create_session(window: WindowInfo, template: np.ndarray) -> BotSession:
     screen_grabber = create_screen_grabber()
+    native_window = open_native_window(window.handle)
     return BotSession(
-        native_window=open_native_window(window.handle),
+        native_window=native_window,
         tracker=start_tracking(window, time.perf_counter()),
         screen_grabber=screen_grabber,
         screen_box=read_screen_box(screen_grabber),
         template=template,
+        key_sender=KeySender(is_game_focused=lambda: is_window_focused(native_window)),
     )
 
 
-def run_bot(window: WindowInfo, template: np.ndarray) -> None:
-    session = create_session(window, template)
-    quit_requested = threading.Event()
-    install_quit_signal_handlers(quit_requested)
-    hotkey_listener = start_quit_hotkey_listener(quit_requested)
-    cv2.namedWindow(config.OVERLAY_WINDOW_TITLE, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
+def run_until_quit(session: BotSession, quit_requested: threading.Event) -> None:
     try:
         while not quit_requested.is_set():
             has_captured_strip = run_one_frame(session)
@@ -358,6 +359,18 @@ def run_bot(window: WindowInfo, template: np.ndarray) -> None:
             session.has_overlay_pending_events = False
             if is_overlay_quit_key(cv2.waitKey(1)) or is_overlay_closed():
                 break
+    finally:
+        release_all_keys(session.key_sender)
+
+
+def run_bot(window: WindowInfo, template: np.ndarray) -> None:
+    session = create_session(window, template)
+    quit_requested = threading.Event()
+    install_quit_signal_handlers(quit_requested)
+    hotkey_listener = start_quit_hotkey_listener(quit_requested)
+    cv2.namedWindow(config.OVERLAY_WINDOW_TITLE, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
+    try:
+        run_until_quit(session, quit_requested)
     finally:
         hotkey_listener.stop()
         cv2.destroyAllWindows()
