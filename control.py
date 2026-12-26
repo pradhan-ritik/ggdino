@@ -4,6 +4,9 @@ from typing import Protocol
 
 from pynput import keyboard
 
+import config
+from vision import Obstacle, find_nearest_obstacle
+
 
 class KeyboardController(Protocol):
     def press(self, key: keyboard.Key) -> None: ...
@@ -50,3 +53,41 @@ def release_all_keys(key_sender: KeySender) -> None:
 def release_keys_if_unfocused(key_sender: KeySender) -> None:
     if key_sender.held_keys and not key_sender.is_game_focused():
         release_all_keys(key_sender)
+
+
+def list_obstacles_ahead(obstacles: list[Obstacle]) -> list[Obstacle]:
+    return [obstacle for obstacle in obstacles if obstacle.distance_game_units > config.SMALLEST_TRACKABLE_DISTANCE_GAME_UNITS]
+
+
+def choose_decision_speed(speed_game_units_per_second: float | None) -> float:
+    if speed_game_units_per_second is None or speed_game_units_per_second <= 0.0:
+        return config.ASSUMED_STARTING_SPEED_GAME_UNITS_PER_SECOND
+    return speed_game_units_per_second
+
+
+def compute_latest_jump_seconds() -> float:
+    return config.INPUT_LATENCY_SECONDS + config.SECONDS_FROM_TAKEOFF_TO_CLEAR_LARGE_CACTUS
+
+
+def compute_earliest_jump_seconds(obstacle_width_game_units: float, speed_game_units_per_second: float) -> float:
+    crossing_seconds = (obstacle_width_game_units + config.DINO_COLLISION_WIDTH_GAME_UNITS) / speed_game_units_per_second
+    return config.INPUT_LATENCY_SECONDS + config.SECONDS_FROM_TAKEOFF_TO_FALL_BELOW_LARGE_CACTUS - crossing_seconds
+
+
+def choose_jump_time_to_collision_seconds(obstacle_width_game_units: float, speed_game_units_per_second: float) -> float:
+    latest_jump_seconds = compute_latest_jump_seconds()
+    earliest_jump_seconds = compute_earliest_jump_seconds(obstacle_width_game_units, speed_game_units_per_second)
+    middle_of_window_seconds = (latest_jump_seconds + earliest_jump_seconds) / 2
+    preferred_jump_seconds = latest_jump_seconds + config.JUMP_SAFETY_MARGIN_SECONDS
+    return max(latest_jump_seconds, min(preferred_jump_seconds, middle_of_window_seconds))
+
+
+def should_jump(obstacles: list[Obstacle], speed_game_units_per_second: float | None, is_dino_on_ground: bool) -> bool:
+    if not is_dino_on_ground:
+        return False
+    nearest_obstacle = find_nearest_obstacle(list_obstacles_ahead(obstacles))
+    if nearest_obstacle is None:
+        return False
+    decision_speed = choose_decision_speed(speed_game_units_per_second)
+    time_to_collision_seconds = nearest_obstacle.distance_game_units / decision_speed
+    return time_to_collision_seconds <= choose_jump_time_to_collision_seconds(nearest_obstacle.width_game_units, decision_speed)
