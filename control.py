@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Protocol
 
 from pynput import keyboard
@@ -91,3 +92,46 @@ def should_jump(obstacles: list[Obstacle], speed_game_units_per_second: float | 
     decision_speed = choose_decision_speed(speed_game_units_per_second)
     time_to_collision_seconds = nearest_obstacle.distance_game_units / decision_speed
     return time_to_collision_seconds <= choose_jump_time_to_collision_seconds(nearest_obstacle.width_game_units, decision_speed)
+
+
+class PlayerAction(Enum):
+    WAIT = "waiting"
+    JUMP = "jump"
+    AIRBORNE = "in the air"
+
+
+@dataclass
+class JumpState:
+    pressed_seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class GameView:
+    obstacles: list[Obstacle]
+    speed_game_units_per_second: float | None
+    are_obstacles_moving: bool
+    is_dino_in_place: bool
+
+
+def is_jump_key_due_for_release(jump_state: JumpState, now_seconds: float) -> bool:
+    return jump_state.pressed_seconds is None or now_seconds - jump_state.pressed_seconds >= config.JUMP_KEY_HOLD_SECONDS
+
+
+def start_jump(key_sender: KeySender, jump_state: JumpState, now_seconds: float) -> PlayerAction:
+    if not press_key(key_sender, keyboard.Key.up):
+        return PlayerAction.WAIT
+    jump_state.pressed_seconds = now_seconds
+    return PlayerAction.JUMP
+
+
+def play_frame(key_sender: KeySender, jump_state: JumpState, game_view: GameView, now_seconds: float) -> PlayerAction:
+    if not is_jump_key_due_for_release(jump_state, now_seconds):
+        return PlayerAction.JUMP
+    release_key(key_sender, keyboard.Key.up)
+    if not game_view.is_dino_in_place:
+        return PlayerAction.AIRBORNE
+    if not game_view.are_obstacles_moving:
+        return PlayerAction.WAIT
+    if not should_jump(game_view.obstacles, game_view.speed_game_units_per_second, is_dino_on_ground=True):
+        return PlayerAction.WAIT
+    return start_jump(key_sender, jump_state, now_seconds)

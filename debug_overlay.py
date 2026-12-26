@@ -16,6 +16,7 @@ class DebugReadout:
     match_confidence: float | None = None
     speed_game_units_per_second: float | None = None
     time_to_collision_seconds: float | None = None
+    action_text: str | None = None
 
 
 @dataclass
@@ -53,7 +54,8 @@ def format_readout_lines(readout: DebugReadout) -> list[str]:
         ),
         (
             f"speed {format_optional_number(readout.speed_game_units_per_second, '.0f', ' units/s')}   "
-            f"time to collision {format_optional_number(readout.time_to_collision_seconds, '.2f', ' s')}"
+            f"time to collision {format_optional_number(readout.time_to_collision_seconds, '.2f', ' s')}   "
+            f"action {readout.action_text or '--'}"
         ),
     ]
 

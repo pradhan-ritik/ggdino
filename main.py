@@ -23,10 +23,10 @@ from calibration import (
     scale_template_to_calibration,
     translate_box,
 )
-from control import KeySender, release_all_keys, release_keys_if_unfocused
+from control import GameView, JumpState, KeySender, PlayerAction, play_frame, release_all_keys, release_keys_if_unfocused
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from screen_capture import capture_region, create_screen_grabber
-from vision import SpeedEstimator, StripLayout, detect_obstacles, estimate_time_to_collision_seconds, update_speed_estimate
+from vision import SpeedEstimator, StripLayout, are_obstacles_moving, detect_obstacles, estimate_time_to_collision_seconds, update_speed_estimate
 from window import (
     WindowGeometry,
     WindowInfo,
@@ -75,6 +75,7 @@ class BotSession:
     speed_estimator: SpeedEstimator = field(default_factory=SpeedEstimator)
     last_overlay_refresh_seconds: float | None = None
     has_overlay_pending_events: bool = False
+    jump_state: JumpState = field(default_factory=JumpState)
 
 
 def read_session_type() -> str:
@@ -165,6 +166,7 @@ def build_readout(
     calibration: CalibrationResult | None = None,
     speed_game_units_per_second: float | None = None,
     time_to_collision_seconds: float | None = None,
+    action: PlayerAction | None = None,
 ) -> DebugReadout:
     if calibration is None:
         return DebugReadout(status=status, fps=fps)
@@ -175,6 +177,7 @@ def build_readout(
         match_confidence=calibration.match_confidence,
         speed_game_units_per_second=speed_game_units_per_second,
         time_to_collision_seconds=time_to_collision_seconds,
+        action_text=None if action is None else action.value,
     )
 
 
@@ -267,7 +270,7 @@ def check_dino_still_in_place(session: BotSession, calibrated_view: CalibratedVi
     return is_dino_visible
 
 
-def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, fps: float | None, now_seconds: float) -> None:
+def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, fps: float | None, now_seconds: float) -> None:
     visible_window_box = clip_box(convert_geometry_to_box(session.tracker.geometry), session.screen_box)
     capture_area = None if visible_window_box is None else compute_capture_area_on_screen(calibrated_view, visible_window_box)
     if capture_area is None:
@@ -285,13 +288,25 @@ def show_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     obstacles = detect_obstacles(convert_to_gray(strip_image), layout)
     speed_game_units_per_second = update_speed_estimate(session.speed_estimator, obstacles, captured_seconds)
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
+    game_view = GameView(
+        obstacles=obstacles,
+        speed_game_units_per_second=speed_game_units_per_second,
+        are_obstacles_moving=are_obstacles_moving(session.speed_estimator, captured_seconds),
+        is_dino_in_place=is_dino_visible,
+    )
+    action = play_frame(session.key_sender, session.jump_state, game_view, time.perf_counter())
     if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
         forget_calibration(session)
     if not claim_overlay_refresh(session):
         return
     status = "Tracking dino. Esc quits." if is_dino_visible else "Dino not in its box; recalibrating if it stays away"
     readout = build_readout(
-        status, fps, calibration, speed_game_units_per_second, estimate_time_to_collision_seconds(obstacles, speed_game_units_per_second)
+        status,
+        fps,
+        calibration,
+        speed_game_units_per_second,
+        estimate_time_to_collision_seconds(obstacles, speed_game_units_per_second),
+        action,
     )
     view = compose_debug_view(strip_image, layout.dino_box, layout.scan_area, readout, obstacles)
     show_overlay(session, view, capture_area)
@@ -309,7 +324,7 @@ def run_one_frame(session: BotSession) -> bool:
         show_status(session, "Looking for the dino. Keep chrome://dino visible.", session.fps_counter.smoothed_fps)
         return False
     fps = record_frame(session.fps_counter, now_seconds)
-    show_calibrated_frame(session, calibrated_view, fps, now_seconds)
+    play_calibrated_frame(session, calibrated_view, fps, now_seconds)
     return True
 
 
