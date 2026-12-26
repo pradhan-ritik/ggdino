@@ -6,7 +6,7 @@ from typing import Protocol
 from pynput import keyboard
 
 import config
-from vision import Obstacle, find_nearest_obstacle
+from vision import Obstacle, find_nearest_obstacle, list_obstacles_ahead
 
 
 class KeyboardController(Protocol):
@@ -54,10 +54,6 @@ def release_all_keys(key_sender: KeySender) -> None:
 def release_keys_if_unfocused(key_sender: KeySender) -> None:
     if key_sender.held_keys and not key_sender.is_game_focused():
         release_all_keys(key_sender)
-
-
-def list_obstacles_ahead(obstacles: list[Obstacle]) -> list[Obstacle]:
-    return [obstacle for obstacle in obstacles if obstacle.distance_game_units > config.SMALLEST_TRACKABLE_DISTANCE_GAME_UNITS]
 
 
 def choose_decision_speed(speed_game_units_per_second: float | None) -> float:

@@ -1,5 +1,7 @@
+from dataclasses import replace
+
 from calibration import PixelBox
-from vision import Obstacle
+from vision import Obstacle, ObstacleKind
 
 
 def make_obstacle(
@@ -13,3 +15,9 @@ def make_obstacle(
         bottom_above_ground_game_units=bottom_above_ground_game_units,
         is_cut_off_by_scan_edge=False,
     )
+
+
+def make_bird(kind: ObstacleKind, distance_game_units: float) -> Obstacle:
+    bottom_by_kind = {ObstacleKind.LOW_BIRD: 4, ObstacleKind.MID_BIRD: 29, ObstacleKind.HIGH_BIRD: 55}
+    bird = make_obstacle(distance_game_units, 42, 26, bottom_by_kind[kind])
+    return replace(bird, kind=kind)
