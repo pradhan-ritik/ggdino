@@ -43,7 +43,7 @@ Chrome's dark theme draws the dino light gray with a black outline on a dark bac
 
 The bot checks `XDG_SESSION_TYPE` at startup and exits if the session is not X11, because screen capture and key presses for other windows do not work under Wayland.
 
-Pick the Chrome window showing `chrome://dino` from the numbered list. A debug window opens beside the game (or below it, or wherever it will not cover the captured strip) showing the captured strip with the dino box in green, the scan area in blue, and each detected cactus in yellow, with the nearest one in red. Each cactus is labeled with its distance from the dino and its width x height, in game units. The panel above shows the scale, match confidence, FPS, obstacle speed in game units per second, and time to collision with the nearest cactus.
+Pick the Chrome window showing `chrome://dino` from the numbered list. A debug window opens beside the game (or below it, or wherever it will not cover the captured strip) showing the captured strip with the dino box in green, the scan area in blue, and each detected obstacle in yellow, with the nearest one in red. Each obstacle is labeled with its type, its distance from the dino and its width x height, in game units. The panel above shows the scale, match confidence, FPS, obstacle speed in game units per second, and time to collision with the nearest cactus.
 
 Speed comes from a least-squares fit of each cactus's position against real capture times, so it needs a cactus on screen for about 0.3 s before it shows. It stays known through gaps between cacti and clears on the game-over screen, when the cacti stop moving. Time to collision is the nearest cactus's distance divided by the speed. The panel also shows what the bot is doing: waiting, jumping, or in the air.
 
@@ -132,4 +132,13 @@ Measured cactus sizes, counting the light body and not the black outline, from t
 
 In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the dino's own column, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 610 page, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
 
-Birds are deferred to issue #22.
+Birds are 42 units wide, and 26 tall with the wings up or 30 with them down. The bottom edge, measured from the ground line, is:
+
+| Bird | Wings up | Wings down |
+| --- | --- | --- |
+| Low | 5 | -5 |
+| Mid | 30 | 20 |
+| High | 55 | 45 |
+
+A low bird overlaps the ground, so its bottom edge is worked out from its top edge and wing position. It is told apart from cacti by its width. Birds move up to about 50 units/s faster or slower than cacti, so the two have separate speed estimates. The `dark_theme_bird_*` and `real_night_bird_*` fixtures (1200 x 610, 2.000 px/unit) cover every height and wing position.
+
