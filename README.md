@@ -55,6 +55,32 @@ The bot recalibrates when the window stops moving or resizing, and when the dino
 
 Calibration only accepts a dino that matches the template with confidence 0.87 or higher. The standing and running dinos match at 0.90 to 1.0, but the game-over dino (X eyes, often overlapping the cactus it hit) matches at 0.72 to 0.82 and gives a scale a few percent off. So on the game-over screen the bot keeps looking for the dino and calibrates once the next run starts.
 
+## Input latency and jump timing
+
+Measure them on your machine with:
+
+```sh
+.venv/bin/python measure_jumps.py
+```
+
+Choose the Chrome window showing `chrome://dino` and leave the mouse and keyboard alone for up to two minutes. The tool starts runs, jumps, and restarts after each crash. Latency is the time from the key press to the first captured frame where the dino has left the ground, so it includes the screen's own delay. Heights are the dino's feet above the ground.
+
+Measured over 25 jumps at the start of runs in a 1200 x 700 window on X11, with a 60 Hz display:
+
+- Latency: median 0.032 s, from 0.029 to 0.064 s
+
+| Jump | Airtime (s) | Peak (units) | Clears a small cactus (s after press) | Clears a large cactus (s after press) |
+| --- | --- | --- | --- | --- |
+| 0.03 s tap | 0.568 | 90 | 0.095 to 0.539 | 0.133 to 0.507 |
+| 0.30 s hold | 0.569 | 90 | 0.082 to 0.526 | 0.114 to 0.493 |
+| Hold, down at 0.15 s | 0.269 | 72 | 0.083 to 0.263 | 0.115 to 0.243 |
+| Hold, down at 0.25 s | 0.397 | 88 | 0.082 to 0.391 | 0.117 to 0.373 |
+| Hold, down at 0.35 s | 0.484 | 90 | 0.085 to 0.479 | 0.118 to 0.465 |
+
+A short tap jumps as high as a long hold. Only pressing down shortens a jump.
+
+If Chrome shows a "Can't update Chrome" popup, close it first. It takes the keyboard focus, so the game gets no keys.
+
 ## Running on Wayland
 
 Run a nested X11 server with Xephyr, a lightweight window manager inside it, and both Chrome and the bot on that display:
