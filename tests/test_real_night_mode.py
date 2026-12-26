@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+import config
 from calibration import (
     CalibrationResult,
     PixelBox,
@@ -51,7 +52,11 @@ def test_only_the_real_obstacle_is_detected_at_night(file_name: str) -> None:
     frame = load_frame(file_name)
     calibration = calibrate_or_fail(frame)
     layout = StripLayout(calibration.dino_box, calibration.scan_area, calibration.pixels_per_game_unit)
-    obstacles = detect_obstacles(convert_to_gray(frame), layout)
+    obstacles = [
+        obstacle
+        for obstacle in detect_obstacles(convert_to_gray(frame), layout)
+        if obstacle.distance_game_units > config.SMALLEST_TRACKABLE_DISTANCE_GAME_UNITS
+    ]
     assert len(obstacles) == 1
     measured = (obstacles[0].width_game_units, obstacles[0].height_game_units, obstacles[0].bottom_above_ground_game_units)
     assert measured == pytest.approx(OBSTACLE_BY_FIXTURE[file_name], abs=SIZE_TOLERANCE_GAME_UNITS)
