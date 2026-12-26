@@ -83,6 +83,7 @@ class BotSession:
     obstacle_speeds: ObstacleSpeeds = field(default_factory=ObstacleSpeeds)
     last_overlay_refresh_seconds: float | None = None
     has_overlay_pending_events: bool = False
+    is_game_drawn_on_overlay: bool = False
     movement_state: MovementState = field(default_factory=MovementState)
 
 
@@ -223,6 +224,14 @@ def show_status(session: BotSession, status: str, fps: float | None) -> None:
     show_overlay(session, compose_status_view(build_readout(status, fps)), convert_geometry_to_box(session.tracker.geometry))
 
 
+def clear_game_from_overlay(session: BotSession, now_seconds: float) -> None:
+    status_view = compose_status_view(build_readout("Recalibrating", session.fps_counter.smoothed_fps))
+    show_overlay(session, status_view, convert_geometry_to_box(session.tracker.geometry))
+    session.is_game_drawn_on_overlay = False
+    session.has_overlay_pending_events = True
+    session.last_calibration_attempt_seconds = now_seconds + config.OVERLAY_CLEAR_SECONDS - config.CALIBRATION_RETRY_INTERVAL_SECONDS
+
+
 def track_dino_absence(dino_missing_since_seconds: float | None, is_dino_visible: bool, now_seconds: float) -> float | None:
     if is_dino_visible:
         return None
@@ -321,6 +330,7 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     )
     view = compose_debug_view(strip_image, layout.dino_box, layout.scan_area, readout, obstacles)
     show_overlay(session, view, capture_area)
+    session.is_game_drawn_on_overlay = True
 
 
 def run_one_frame(session: BotSession) -> bool:
@@ -329,6 +339,9 @@ def run_one_frame(session: BotSession) -> bool:
     refresh_window_tracking(session, now_seconds)
     if is_window_settling(session.tracker):
         show_status(session, "Window moving; will recalibrate when it stops", session.fps_counter.smoothed_fps)
+        return False
+    if session.calibrated_view is None and session.is_game_drawn_on_overlay:
+        clear_game_from_overlay(session, now_seconds)
         return False
     calibrated_view = ensure_calibrated(session, now_seconds)
     if calibrated_view is None:
