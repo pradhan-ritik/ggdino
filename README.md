@@ -47,6 +47,8 @@ Pick the Chrome window showing `chrome://dino` from the numbered list. A debug w
 
 Speed comes from a least-squares fit of each cactus's position against real capture times, so it needs a cactus on screen for about 0.3 s before it shows. It stays known through gaps between cacti and clears on the game-over screen, when the cacti stop moving. Time to collision is the nearest cactus's distance divided by the speed. The panel also shows what the bot is doing: waiting, jumping, or in the air.
 
+Once the dino has cleared an obstacle, the bot presses down to land sooner, so it is ready for the next one.
+
 Start each run yourself with space, with the game window focused. The bot then jumps the cacti. It only jumps at obstacles it has seen moving, so it does not restart the game after a crash.
 
 Detection runs on every captured strip, but the debug window redraws at most 20 times a second, because drawing it and letting OpenCV process window events can take longer than the detection itself. The FPS in the panel counts detection frames. In a 1200 x 700 window detection ran at about 350 fps on one machine and about 120 fps on a slower one, where redrawing 60 times a second cut it to about 50.
