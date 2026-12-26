@@ -239,6 +239,15 @@ def is_track_still(track: ObstacleTrack, now_seconds: float) -> bool:
     return now_seconds - track.last_moved_seconds > config.TRACK_STILL_SECONDS
 
 
+def has_track_moved_recently(track: ObstacleTrack, now_seconds: float) -> bool:
+    has_moved_since_start = track.last_moved_seconds > track.start_time_seconds
+    return has_moved_since_start and not is_track_still(track, now_seconds)
+
+
+def are_obstacles_moving(estimator: SpeedEstimator, now_seconds: float) -> bool:
+    return any(has_track_moved_recently(track, now_seconds) for track in estimator.tracks)
+
+
 def forget_speed(estimator: SpeedEstimator) -> None:
     estimator.smoothed_speed_game_units_per_second = None
     estimator.last_accepted_sample_seconds = None
