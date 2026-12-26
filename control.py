@@ -146,6 +146,16 @@ def compute_drop_delay_seconds(obstacle: Obstacle, speed_game_units_per_second: 
     return drop_delay_seconds
 
 
+def has_jumped_recently(movement_state: MovementState, now_seconds: float) -> bool:
+    if movement_state.pressed_seconds is None:
+        return False
+    return now_seconds - movement_state.pressed_seconds < config.LONGEST_AIRTIME_AFTER_PRESS_SECONDS
+
+
+def is_dino_on_ground(movement_state: MovementState, game_view: GameView, now_seconds: float) -> bool:
+    return game_view.is_dino_in_place or not has_jumped_recently(movement_state, now_seconds)
+
+
 def start_jump(key_sender: KeySender, movement_state: MovementState, game_view: GameView, now_seconds: float) -> PlayerAction:
     next_threat = find_next_threat(game_view.obstacles)
     if next_threat is None or not press_key(key_sender, keyboard.Key.up):
@@ -202,7 +212,7 @@ def play_frame(key_sender: KeySender, movement_state: MovementState, game_view: 
     if is_ducking(movement_state, now_seconds):
         return PlayerAction.DUCK
     finish_drop_or_duck(key_sender, movement_state)
-    if not game_view.is_dino_in_place:
+    if not is_dino_on_ground(movement_state, game_view, now_seconds):
         return start_drop(key_sender, movement_state, now_seconds) if is_drop_due(movement_state, now_seconds) else PlayerAction.AIRBORNE
     if not game_view.are_obstacles_moving:
         return PlayerAction.WAIT
