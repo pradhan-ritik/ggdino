@@ -150,6 +150,13 @@ def read_current_geometry(native_window: pywinctl.Window) -> WindowGeometry | No
         return None
 
 
+def is_window_focused(native_window: pywinctl.Window) -> bool:
+    try:
+        return bool(native_window.isActive)
+    except Exception:
+        return False
+
+
 def classify_geometry_change(previous: WindowGeometry, current: WindowGeometry) -> GeometryChange:
     if (previous.width_pixels, previous.height_pixels) != (current.width_pixels, current.height_pixels):
         return GeometryChange.RESIZED

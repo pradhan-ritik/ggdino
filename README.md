@@ -49,7 +49,7 @@ Speed comes from a least-squares fit of each cactus's position against real capt
 
 Detection runs on every captured strip, but the debug window redraws at most 60 times a second, because drawing it and letting OpenCV process window events took longer than the detection itself. The FPS in the panel counts detection frames. In a 1200 x 700 window detection ran at about 350 fps.
 
-Quit with Esc (works from any window), `q` in the debug window, closing the debug window, or Ctrl+C in the terminal.
+Quit with Esc (works from any window), `q` in the debug window, closing the debug window, or Ctrl+C in the terminal. Every way of quitting releases any key the bot is holding, and so does losing focus: the bot sends keys only while the chosen window is the active one.
 
 The bot recalibrates when the window stops moving or resizing, and when the dino has been out of its box for a second. The second case matters because Chrome rescales the game to the window width when a run starts.
 
