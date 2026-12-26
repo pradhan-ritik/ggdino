@@ -66,3 +66,11 @@ def test_obstacles_first_seen_standing_still_are_not_moving() -> None:
     for frame in range(3):
         update_speed_estimate(estimator, [make_obstacle(40)], frame * FRAME_SECONDS)
     assert not are_obstacles_moving(estimator, 2 * FRAME_SECONDS)
+
+
+def test_dino_hidden_by_the_fade_still_jumps_if_it_has_not_jumped_recently(key_sender: KeySender, recording_keyboard: RecordingKeyboard) -> None:
+    hidden_dino_view = make_view(is_dino_in_place=False)
+    movement_state = MovementState(pressed_seconds=0.0)
+    assert play_frame(key_sender, movement_state, hidden_dino_view, config.LONGEST_AIRTIME_AFTER_PRESS_SECONDS / 2) == PlayerAction.AIRBORNE
+    assert play_frame(key_sender, movement_state, hidden_dino_view, config.LONGEST_AIRTIME_AFTER_PRESS_SECONDS) == PlayerAction.JUMP
+    assert recording_keyboard.events == [("press", Key.up)]
