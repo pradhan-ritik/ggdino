@@ -2,6 +2,7 @@ import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+import cv2
 import numpy as np
 
 import config
@@ -75,12 +76,19 @@ def sample_standing_dino_rows(gray_strip: np.ndarray, layout: StripLayout) -> np
     return crop(gray_strip, rows_at_dino_height)[:, :: config.BACKGROUND_SAMPLE_STEP_PIXELS]
 
 
+def remove_thin_outlines(mask: np.ndarray, pixels_per_game_unit: float) -> np.ndarray:
+    scaled_thickness_pixels = math.ceil(config.THICKEST_CLOUD_OUTLINE_GAME_UNITS * pixels_per_game_unit)
+    thickness_pixels = max(config.MINIMUM_CLOUD_OUTLINE_THICKNESS_PIXELS, scaled_thickness_pixels)
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((thickness_pixels, thickness_pixels), dtype=np.uint8))
+
+
 def build_obstacle_band_mask(gray_strip: np.ndarray, obstacle_band: PixelBox, layout: StripLayout) -> np.ndarray:
     background_level = sample_background_level(gray_strip)
     sprite_level = sample_sprite_level(sample_standing_dino_rows(gray_strip, layout), background_level)
     if sprite_level is None:
         return crop(build_obstacle_mask(gray_strip), obstacle_band)
-    return build_sprite_mask(crop(gray_strip, obstacle_band), sprite_level, background_level)
+    sprite_mask = build_sprite_mask(crop(gray_strip, obstacle_band), sprite_level, background_level)
+    return remove_thin_outlines(sprite_mask, layout.pixels_per_game_unit)
 
 
 class ObstacleKind(Enum):
@@ -192,6 +200,10 @@ def describe_obstacle(box: PixelBox, layout: StripLayout, obstacle_band: PixelBo
     )
 
 
+def is_low_enough_to_be_obstacle(obstacle: Obstacle) -> bool:
+    return obstacle.bottom_above_ground_game_units <= config.HIGHEST_OBSTACLE_BOTTOM_ABOVE_GROUND_GAME_UNITS
+
+
 def detect_obstacles(gray_strip: np.ndarray, layout: StripLayout) -> list[Obstacle]:
     obstacle_band = compute_obstacle_band(layout)
     if obstacle_band is None:
@@ -202,8 +214,11 @@ def detect_obstacles(gray_strip: np.ndarray, layout: StripLayout) -> list[Obstac
     obstacles = []
     for span in group_occupied_columns(occupied_columns, largest_gap_pixels):
         box = measure_span_box(band_mask, span, obstacle_band)
-        if is_large_enough_to_be_obstacle(box, layout.pixels_per_game_unit):
-            obstacles.append(label_obstacle(describe_obstacle(box, layout, obstacle_band)))
+        if not is_large_enough_to_be_obstacle(box, layout.pixels_per_game_unit):
+            continue
+        obstacle = label_obstacle(describe_obstacle(box, layout, obstacle_band))
+        if is_low_enough_to_be_obstacle(obstacle):
+            obstacles.append(obstacle)
     return obstacles
 
 
