@@ -65,6 +65,8 @@ Calibration only accepts a dino that matches the template with confidence 0.87 o
 
 When no obstacle is moving, the bot looks for the "GAME OVER" text above the dino's track and compares it with `assets/game_over_text_template.png`, a crop of the real text at one pixel per game unit. On real frames the text matches at 0.83 or higher and everything else at 0.16 or lower, so the threshold is 0.6. The restart button is not used, because it is animated. A new game counts as started only when obstacles move and the text is gone, so the animation cannot be reported as a second game over.
 
+The final score is read once, from a capture of the whole window. The current score is drawn in the sprite's own gray and the HI score is dimmer, so keeping only the sprite's gray leaves out the HI score. Each digit is compared with `assets/score_digits_template.png`, real digits at two pixels per game unit. If any digit is unclear, for example behind a cloud or while the score blinks at each hundred, the score is reported as unknown. Below about 1.1 pixels per game unit the digits are often too small to read.
+
 ## Input latency and jump timing
 
 Measure them on your machine with:
@@ -137,6 +139,9 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `real_fade_game_over_background_240_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Game over during the fade to night, a cloud over the text |
 | `real_night_game_over_cactus_clouds_over_text_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Game over at night, clouds over the text |
 | `real_night_game_over_cloud_over_text_1_51_px_per_unit.png` | 700 x 330 | 1.511 | Game over at night in a narrow window, a cloud over the text |
+| `dark_theme_score_03196_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Running, score 03196 |
+| `dark_theme_score_blinked_off_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Running, score blinked off with the HI score showing |
+| `real_night_score_02128_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Game over at night, score 02128 |
 
 Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
 
