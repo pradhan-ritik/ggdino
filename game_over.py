@@ -6,7 +6,7 @@ import numpy as np
 
 import config
 from calibration import PixelBox, clip_box, crop, find_best_match
-from vision import StripLayout, crop_dino_column, sample_background_level, sample_sprite_level
+from vision import StripLayout, sample_standing_dino_rows, sample_background_level, sample_sprite_level
 
 DIGIT_KINDS = 10
 LARGEST_CORRELATION = 1.001
@@ -36,7 +36,7 @@ def compute_text_band(layout: StripLayout, strip_shape: tuple[int, ...]) -> Pixe
 
 
 def sample_text_level(gray_strip: np.ndarray, layout: StripLayout) -> int | None:
-    return sample_sprite_level(crop_dino_column(gray_strip, layout), sample_background_level(gray_strip))
+    return sample_sprite_level(sample_standing_dino_rows(gray_strip, layout), sample_background_level(gray_strip))
 
 
 def build_text_mask(gray_image: np.ndarray, text_level: int) -> np.ndarray:

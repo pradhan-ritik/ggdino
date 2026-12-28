@@ -158,10 +158,11 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `dark_theme_score_03196_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Running, score 03196 |
 | `dark_theme_score_blinked_off_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Running, score blinked off with the HI score showing |
 | `real_night_score_02128_2_00_px_per_unit.png` | 1200 x 390 | 2.000 | Game over at night, score 02128 |
+| `real_night_strip_moon_level_*_above_dino_2_00_px_per_unit.png` | 1162 x 224 | 2.000 | Captured strips before a crash: a full moon fading in above the dino, two small cacti |
 
 Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
 
-In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the dino's own column, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 390, the page above the debug window, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
+In the dark theme, night mode (from about 700 points) does not invert the canvas. Only the page background changes, from gray 33 to 255 over about a second. Sprites keep their gray 172 fill and black outlines, and clouds become dark outlines. So obstacle detection takes the sprite color from the rows at standing-dino height, below the moon and clouds, and dino matching repaints the background to the template's level when the plain match fails. The `real_night_*` fixtures (1200 x 390, the page above the debug window, 2.000 px/unit) are real frames of this. Tests also invert the dark frames (`255 - frame`) and blend toward them, which imitates themes where the canvas does invert.
 
 Birds are 42 units wide, and 26 tall with the wings up or 30 with them down. The bottom edge, measured from the ground line, is:
 
