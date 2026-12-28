@@ -25,6 +25,7 @@ from calibration import (
 )
 from control import GameView, KeySender, MovementState, PlayerAction, find_next_threat, is_ducking, play_frame, release_all_keys, release_keys_if_unfocused
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
+from game_over import GameProgress, has_game_just_ended, is_game_over_text_visible, load_game_over_text_template
 from screen_capture import capture_region, create_screen_grabber
 from vision import (
     ObstacleSpeeds,
@@ -85,6 +86,9 @@ class BotSession:
     has_overlay_pending_events: bool = False
     is_game_drawn_on_overlay: bool = False
     movement_state: MovementState = field(default_factory=MovementState)
+    game_over_text_template: np.ndarray = field(default_factory=load_game_over_text_template)
+    game_progress: GameProgress = field(default_factory=GameProgress)
+    is_game_over: bool = False
 
 
 def read_session_type() -> str:
@@ -288,6 +292,26 @@ def check_dino_still_in_place(session: BotSession, calibrated_view: CalibratedVi
     return is_dino_visible
 
 
+def update_game_over(session: BotSession, gray_strip: np.ndarray, layout: StripLayout, are_obstacles_moving: bool) -> None:
+    if has_game_just_ended(
+        session.game_progress,
+        are_obstacles_moving,
+        lambda: is_game_over_text_visible(gray_strip, layout, session.game_over_text_template),
+    ):
+        session.is_game_over = True
+        return
+    if session.game_progress.is_game_running:
+        session.is_game_over = False
+
+
+def choose_status(session: BotSession, is_dino_visible: bool) -> str:
+    if session.is_game_over:
+        return "Game over. Press space to play again."
+    if is_dino_visible:
+        return "Tracking dino. Esc quits."
+    return "Dino not in its box; recalibrating if it stays away"
+
+
 def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, fps: float | None, now_seconds: float) -> None:
     visible_window_box = clip_box(convert_geometry_to_box(session.tracker.geometry), session.screen_box)
     capture_area = None if visible_window_box is None else compute_capture_area_on_screen(calibrated_view, visible_window_box)
@@ -303,15 +327,18 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         scan_area=convert_to_capture_coordinates(calibration.scan_area, calibrated_view, capture_area),
         pixels_per_game_unit=calibration.pixels_per_game_unit,
     )
-    obstacles = detect_obstacles(convert_to_gray(strip_image), layout)
+    gray_strip = convert_to_gray(strip_image)
+    obstacles = detect_obstacles(gray_strip, layout)
     update_obstacle_speeds(session.obstacle_speeds, obstacles, captured_seconds)
     next_threat = find_next_threat(obstacles)
     speed_game_units_per_second = read_obstacle_speed(session.obstacle_speeds, next_threat, captured_seconds)
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
+    are_obstacles_moving = is_any_obstacle_moving(session.obstacle_speeds, captured_seconds)
+    update_game_over(session, gray_strip, layout, are_obstacles_moving)
     game_view = GameView(
         obstacles=obstacles,
         speed_game_units_per_second=speed_game_units_per_second,
-        are_obstacles_moving=is_any_obstacle_moving(session.obstacle_speeds, captured_seconds),
+        are_obstacles_moving=are_obstacles_moving,
         is_dino_in_place=is_dino_visible,
     )
     action = play_frame(session.key_sender, session.movement_state, game_view, time.perf_counter())
@@ -319,9 +346,8 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         forget_calibration(session)
     if not claim_overlay_refresh(session):
         return
-    status = "Tracking dino. Esc quits." if is_dino_visible else "Dino not in its box; recalibrating if it stays away"
     readout = build_readout(
-        status,
+        choose_status(session, is_dino_visible),
         fps,
         calibration,
         speed_game_units_per_second,
