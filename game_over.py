@@ -85,14 +85,20 @@ def load_score_digit_templates() -> list[np.ndarray]:
     return np.hsplit(load_mask_template(config.SCORE_DIGITS_TEMPLATE_PATH), DIGIT_KINDS)
 
 
+def measure_side_margin_pixels(layout: StripLayout) -> int:
+    dino_left_in_game_pixels = round(config.DINO_LEFT_IN_GAME_GAME_UNITS * layout.pixels_per_game_unit)
+    return max(0, layout.dino_box.left - dino_left_in_game_pixels)
+
+
 def compute_score_band(layout: StripLayout, frame_shape: tuple[int, ...]) -> PixelBox | None:
     highest_pixels = round(config.SCORE_HIGHEST_ABOVE_DINO_BOTTOM_GAME_UNITS * layout.pixels_per_game_unit)
     lowest_pixels = round(config.SCORE_LOWEST_ABOVE_DINO_BOTTOM_GAME_UNITS * layout.pixels_per_game_unit)
     frame_height_pixels, frame_width_pixels = frame_shape[:2]
+    score_width_pixels = round(config.SCORE_LEFT_FROM_GAME_RIGHT_EDGE_GAME_UNITS * layout.pixels_per_game_unit)
     score_band = PixelBox(
-        left=layout.dino_box.right,
+        left=frame_width_pixels - measure_side_margin_pixels(layout) - score_width_pixels,
         top=layout.dino_box.bottom - highest_pixels,
-        width=frame_width_pixels - layout.dino_box.right,
+        width=score_width_pixels,
         height=highest_pixels - lowest_pixels,
     )
     return clip_box(score_band, PixelBox(left=0, top=0, width=frame_width_pixels, height=frame_height_pixels))
@@ -116,6 +122,12 @@ def find_score_position(confidences: np.ndarray, digit_pitch_pixels: int) -> tup
     total_confidences = sum(best_confidences[:, offset : offset + position_count] for offset in digit_offsets)
     row, column = np.unravel_index(int(np.argmax(total_confidences)), total_confidences.shape)
     return int(row), int(column)
+
+
+def weigh_text_pixels(gray_image: np.ndarray, text_level: int, background_level: int) -> np.ndarray:
+    difference_from_text = np.abs(gray_image.astype(np.float32) - text_level)
+    closeness_to_text = 1.0 - difference_from_text / abs(text_level - background_level)
+    return (255 * np.clip(closeness_to_text, 0.0, 1.0)).astype(np.uint8)
 
 
 def read_digit(digit_confidences: np.ndarray) -> int | None:
@@ -146,6 +158,6 @@ def read_score(gray_frame: np.ndarray, layout: StripLayout, digit_templates: lis
     text_level = sample_text_level(gray_frame, layout)
     if score_band is None or text_level is None:
         return None
-    full_size_mask = build_text_mask(crop(gray_frame, score_band), text_level)
+    full_size_mask = weigh_text_pixels(crop(gray_frame, score_band), text_level, sample_background_level(gray_frame))
     score_mask = resize_to_scale(full_size_mask, layout.pixels_per_game_unit, config.SCORE_DIGIT_PIXELS_PER_GAME_UNIT)
     return read_score_from_mask(score_mask, digit_templates)
