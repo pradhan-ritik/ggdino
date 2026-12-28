@@ -83,6 +83,7 @@ If there is no GitHub remote or `gh` is not signed in, stop and tell me.
 | `screen_capture.py` | Capture screen regions as image arrays |
 | `calibration.py` | Find the dino, scale, and scan area |
 | `vision.py` | Detect obstacles and estimate speed |
+| `game_over.py` | Detect game over and read the score |
 | `control.py` | Decide actions and send key presses |
 | `debug_overlay.py` | Draw what the bot sees |
 | `run_log.py` | Record scores and deaths |
