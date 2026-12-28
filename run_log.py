@@ -1,4 +1,7 @@
 import csv
+import os
+import resource
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -26,6 +29,39 @@ class FrameRecord:
     obstacles: list[Obstacle]
 
 
+class FrameStage(Enum):
+    WINDOW_CHECK = "window check"
+    CALIBRATION = "calibration"
+    CAPTURE = "capture"
+    DETECTION = "detection"
+    KEYS = "keys"
+    DEBUG_WINDOW = "debug window"
+
+
+@dataclass(frozen=True)
+class FrameTiming:
+    started_seconds: float
+    total_seconds: float
+    processor_seconds: float
+    disk_page_fault_count: int
+    seconds_by_stage: dict[FrameStage, float]
+
+
+@dataclass
+class FrameTimer:
+    started_seconds: float | None = None
+    last_stage_end_seconds: float = 0.0
+    started_processor_seconds: float = 0.0
+    started_disk_page_fault_count: int = 0
+    seconds_by_stage: dict[FrameStage, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SlowFrame:
+    timing: FrameTiming
+    system_load: float
+
+
 @dataclass(frozen=True)
 class SavedStrip:
     captured_seconds: float
@@ -48,9 +84,11 @@ class RunLog:
     first_frame_seconds: float | None = None
     frame_count: int = 0
     frames: deque[FrameRecord] = field(default_factory=lambda: deque(maxlen=config.LOGGED_DECISION_COUNT))
+    slow_frames: deque[SlowFrame] = field(default_factory=lambda: deque(maxlen=config.LOGGED_SLOW_FRAME_COUNT))
     strips: deque[SavedStrip] = field(default_factory=lambda: deque(maxlen=config.LOGGED_STRIP_COUNT))
 
 
+MILLISECONDS_PER_SECOND = 1000
 SUMMARY_COLUMNS = (
     "game",
     "finished_at",
@@ -58,15 +96,64 @@ SUMMARY_COLUMNS = (
     "score",
     "survival_seconds",
     "average_fps",
+    "slow_frame_count",
     "window_width_pixels",
     "window_height_pixels",
     "pixels_per_game_unit",
+)
+SLOW_FRAME_COLUMNS = (
+    "game",
+    "survival_seconds",
+    "frame_milliseconds",
+    "slowest_stage",
+    "processor_milliseconds",
+    "disk_page_faults",
+    "system_load",
+    *(f"{stage.value} milliseconds".replace(" ", "_") for stage in FrameStage),
 )
 DECISION_COLUMNS = ("seconds_before_last_frame", "action", "speed_game_units_per_second", "is_dino_in_place", "obstacles", "image")
 
 
 def create_run_log(parent_directory: Path = Path(config.RUN_LOG_DIRECTORY)) -> RunLog:
     return RunLog(directory=parent_directory / datetime.now().strftime("%Y-%m-%d_%H-%M-%S"))
+
+
+def count_disk_page_faults() -> int:
+    return resource.getrusage(resource.RUSAGE_SELF).ru_majflt
+
+
+def finish_stage(frame_timer: FrameTimer, stage: FrameStage) -> None:
+    now_seconds = time.perf_counter()
+    frame_timer.seconds_by_stage[stage] = now_seconds - frame_timer.last_stage_end_seconds
+    frame_timer.last_stage_end_seconds = now_seconds
+
+
+def summarize_frame(frame_timer: FrameTimer, now_seconds: float) -> FrameTiming | None:
+    if frame_timer.started_seconds is None:
+        return None
+    return FrameTiming(
+        started_seconds=frame_timer.started_seconds,
+        total_seconds=now_seconds - frame_timer.started_seconds,
+        processor_seconds=time.process_time() - frame_timer.started_processor_seconds,
+        disk_page_fault_count=count_disk_page_faults() - frame_timer.started_disk_page_fault_count,
+        seconds_by_stage=frame_timer.seconds_by_stage,
+    )
+
+
+def start_next_frame(frame_timer: FrameTimer) -> FrameTiming | None:
+    now_seconds = time.perf_counter()
+    finished_timing = summarize_frame(frame_timer, now_seconds)
+    frame_timer.started_seconds = now_seconds
+    frame_timer.last_stage_end_seconds = now_seconds
+    frame_timer.started_processor_seconds = time.process_time()
+    frame_timer.started_disk_page_fault_count = count_disk_page_faults()
+    frame_timer.seconds_by_stage = {}
+    return finished_timing
+
+
+def record_if_slow(run_log: RunLog, timing: FrameTiming) -> None:
+    if timing.total_seconds > config.SLOW_FRAME_SECONDS:
+        run_log.slow_frames.append(SlowFrame(timing, os.getloadavg()[0]))
 
 
 def is_strip_due(run_log: RunLog, captured_seconds: float) -> bool:
@@ -107,6 +194,7 @@ def build_summary_row(run_log: RunLog, result: GameResult) -> list[object]:
         format_optional(result.score),
         f"{measure_survival_seconds(run_log):.1f}",
         f"{measure_average_fps(run_log):.0f}",
+        len(run_log.slow_frames),
         result.window_width_pixels,
         result.window_height_pixels,
         format_optional(result.pixels_per_game_unit, ".3f"),
@@ -141,6 +229,31 @@ def build_decision_row(frame: FrameRecord, last_frame_seconds: float, image_name
     ]
 
 
+def format_milliseconds(seconds: float) -> str:
+    return f"{seconds * MILLISECONDS_PER_SECOND:.1f}"
+
+
+def build_slow_frame_row(run_log: RunLog, slow_frame: SlowFrame) -> list[object]:
+    timing = slow_frame.timing
+    first_frame_seconds = timing.started_seconds if run_log.first_frame_seconds is None else run_log.first_frame_seconds
+    slowest_stage = max(timing.seconds_by_stage, key=lambda stage: timing.seconds_by_stage[stage])
+    return [
+        run_log.finished_game_count,
+        f"{timing.started_seconds - first_frame_seconds:.2f}",
+        format_milliseconds(timing.total_seconds),
+        slowest_stage.value,
+        format_milliseconds(timing.processor_seconds),
+        timing.disk_page_fault_count,
+        f"{slow_frame.system_load:.2f}",
+        *(format_milliseconds(timing.seconds_by_stage.get(stage, 0.0)) for stage in FrameStage),
+    ]
+
+
+def save_slow_frames(run_log: RunLog) -> None:
+    for slow_frame in run_log.slow_frames:
+        append_csv_row(run_log.directory / config.SLOW_FRAMES_FILE_NAME, SLOW_FRAME_COLUMNS, build_slow_frame_row(run_log, slow_frame))
+
+
 def save_death_details(run_log: RunLog, game_directory: Path) -> None:
     game_directory.mkdir(parents=True, exist_ok=True)
     image_names = {strip.captured_seconds: f"frame_{index:02d}.png" for index, strip in enumerate(run_log.strips)}
@@ -158,6 +271,7 @@ def forget_current_game(run_log: RunLog) -> None:
     run_log.frame_count = 0
     run_log.frames.clear()
     run_log.strips.clear()
+    run_log.slow_frames.clear()
 
 
 def finish_game(run_log: RunLog, result: GameResult) -> None:
@@ -166,6 +280,7 @@ def finish_game(run_log: RunLog, result: GameResult) -> None:
     run_log.finished_game_count += 1
     run_log.directory.mkdir(parents=True, exist_ok=True)
     append_csv_row(run_log.directory / config.SUMMARY_FILE_NAME, SUMMARY_COLUMNS, build_summary_row(run_log, result))
+    save_slow_frames(run_log)
     if result.ending == GameEnding.DIED:
         save_death_details(run_log, run_log.directory / f"game_{run_log.finished_game_count:03d}")
     forget_current_game(run_log)

@@ -33,7 +33,20 @@ from game_over import (
     load_score_digit_templates,
     read_score,
 )
-from run_log import FrameRecord, GameEnding, GameResult, RunLog, create_run_log, finish_game, record_game_frame
+from run_log import (
+    FrameRecord,
+    FrameStage,
+    FrameTimer,
+    GameEnding,
+    GameResult,
+    RunLog,
+    create_run_log,
+    finish_game,
+    finish_stage,
+    record_game_frame,
+    record_if_slow,
+    start_next_frame,
+)
 from screen_capture import capture_region, create_screen_grabber
 from vision import (
     ObstacleSpeeds,
@@ -100,6 +113,7 @@ class BotSession:
     score_digit_templates: list[np.ndarray] = field(default_factory=load_score_digit_templates)
     final_score: int | None = None
     run_log: RunLog = field(default_factory=create_run_log)
+    frame_timer: FrameTimer = field(default_factory=FrameTimer)
 
 
 def read_session_type() -> str:
@@ -362,6 +376,7 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         return
     strip_image = capture_box(session.screen_grabber, capture_area)
     captured_seconds = time.perf_counter()
+    finish_stage(session.frame_timer, FrameStage.CAPTURE)
     calibration = calibrated_view.calibration
     layout = StripLayout(
         dino_box=convert_to_capture_coordinates(calibration.dino_box, calibrated_view, capture_area),
@@ -382,7 +397,9 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         are_obstacles_moving=are_obstacles_moving,
         is_dino_in_place=is_dino_visible,
     )
+    finish_stage(session.frame_timer, FrameStage.DETECTION)
     action = play_frame(session.key_sender, session.movement_state, game_view, time.perf_counter())
+    finish_stage(session.frame_timer, FrameStage.KEYS)
     if session.game_progress.is_game_running:
         frame_record = FrameRecord(captured_seconds, action.value, speed_game_units_per_second, is_dino_visible, obstacles)
         record_game_frame(session.run_log, frame_record, strip_image)
@@ -413,7 +430,9 @@ def run_one_frame(session: BotSession) -> bool:
     if session.calibrated_view is None and session.is_game_drawn_on_overlay:
         clear_game_from_overlay(session, now_seconds)
         return False
+    finish_stage(session.frame_timer, FrameStage.WINDOW_CHECK)
     calibrated_view = ensure_calibrated(session, now_seconds)
+    finish_stage(session.frame_timer, FrameStage.CALIBRATION)
     if calibrated_view is None:
         show_status(session, "Looking for the dino. Keep chrome://dino visible.", session.fps_counter.smoothed_fps)
         return False
@@ -457,9 +476,17 @@ def create_session(window: WindowInfo, template: np.ndarray) -> BotSession:
     )
 
 
+def time_next_frame(session: BotSession) -> None:
+    finish_stage(session.frame_timer, FrameStage.DEBUG_WINDOW)
+    finished_timing = start_next_frame(session.frame_timer)
+    if finished_timing is not None and session.game_progress.is_game_running:
+        record_if_slow(session.run_log, finished_timing)
+
+
 def run_until_quit(session: BotSession, quit_requested: threading.Event) -> None:
     try:
         while not quit_requested.is_set():
+            time_next_frame(session)
             has_captured_strip = run_one_frame(session)
             if not session.has_overlay_pending_events:
                 if not has_captured_strip:

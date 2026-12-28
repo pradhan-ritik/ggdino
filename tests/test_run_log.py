@@ -5,7 +5,20 @@ import numpy as np
 
 import config
 from obstacle_builders import make_obstacle
-from run_log import FrameRecord, GameEnding, GameResult, RunLog, finish_game, record_game_frame
+from run_log import (
+    FrameRecord,
+    FrameStage,
+    FrameTimer,
+    FrameTiming,
+    GameEnding,
+    GameResult,
+    RunLog,
+    finish_game,
+    finish_stage,
+    record_game_frame,
+    record_if_slow,
+    start_next_frame,
+)
 
 FRAME_SECONDS = 1 / 60
 STRIP_IMAGE = np.zeros((20, 40, 3), dtype=np.uint8)
@@ -76,3 +89,30 @@ def test_each_game_gets_its_own_row_and_starts_fresh(tmp_path: Path) -> None:
 def test_game_without_frames_is_not_logged(tmp_path: Path) -> None:
     finish_game(RunLog(tmp_path), make_result())
     assert list(tmp_path.iterdir()) == []
+
+
+def make_timing(total_seconds: float) -> FrameTiming:
+    seconds_by_stage = {FrameStage.WINDOW_CHECK: 0.001, FrameStage.CAPTURE: total_seconds - 0.002, FrameStage.DETECTION: 0.001}
+    return FrameTiming(1.0, total_seconds, 0.003, 0, seconds_by_stage)
+
+
+def test_only_slow_frames_are_saved_with_their_slowest_stage(tmp_path: Path) -> None:
+    run_log = RunLog(tmp_path)
+    record_frames(run_log, 10)
+    record_if_slow(run_log, make_timing(0.5 * config.SLOW_FRAME_SECONDS))
+    record_if_slow(run_log, make_timing(0.1))
+    finish_game(run_log, make_result(GameEnding.STOPPED))
+    [row] = read_rows(tmp_path / config.SLOW_FRAMES_FILE_NAME)
+    assert (row["frame_milliseconds"], row["slowest_stage"], row["survival_seconds"]) == ("100.0", "capture", "1.00")
+    assert read_rows(tmp_path / config.SUMMARY_FILE_NAME)[0]["slow_frame_count"] == "1"
+
+
+def test_frame_stages_add_up_to_the_whole_frame() -> None:
+    frame_timer = FrameTimer()
+    assert start_next_frame(frame_timer) is None
+    for stage in FrameStage:
+        finish_stage(frame_timer, stage)
+    timing = start_next_frame(frame_timer)
+    assert timing is not None
+    assert set(timing.seconds_by_stage) == set(FrameStage)
+    assert sum(timing.seconds_by_stage.values()) <= timing.total_seconds
