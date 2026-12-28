@@ -21,7 +21,7 @@ def test_session_type_is_read_case_insensitively(monkeypatch: pytest.MonkeyPatch
 
 def test_main_exits_with_error_on_wayland(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
-    assert main.main() == config.EXIT_CODE_UNSUPPORTED_SESSION
+    assert main.main([]) == config.EXIT_CODE_UNSUPPORTED_SESSION
     assert "Xephyr" in capsys.readouterr().err
 
 

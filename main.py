@@ -1,3 +1,4 @@
+import argparse
 import os
 import signal
 import sys
@@ -23,7 +24,18 @@ from calibration import (
     scale_template_to_calibration,
     translate_box,
 )
-from control import GameView, KeySender, MovementState, PlayerAction, find_next_threat, is_ducking, play_frame, release_all_keys, release_keys_if_unfocused
+from control import (
+    GameView,
+    KeySender,
+    MovementState,
+    PlayerAction,
+    find_next_threat,
+    is_ducking,
+    play_frame,
+    press_key,
+    release_all_keys,
+    release_keys_if_unfocused,
+)
 from debug_overlay import DebugReadout, FpsCounter, choose_overlay_position, compose_debug_view, compose_status_view, record_frame
 from game_over import (
     GameProgress,
@@ -43,6 +55,7 @@ from run_log import (
     create_run_log,
     finish_game,
     finish_stage,
+    format_games_summary,
     record_game_frame,
     record_if_slow,
     start_next_frame,
@@ -114,6 +127,8 @@ class BotSession:
     final_score: int | None = None
     run_log: RunLog = field(default_factory=create_run_log)
     frame_timer: FrameTimer = field(default_factory=FrameTimer)
+    requested_game_count: int | None = None
+    restart_at_seconds: float | None = None
 
 
 def read_session_type() -> str:
@@ -341,6 +356,26 @@ def log_finished_game(session: BotSession, ending: GameEnding) -> None:
     finish_game(session.run_log, result)
 
 
+def has_played_all_games(session: BotSession) -> bool:
+    return session.requested_game_count is not None and session.run_log.finished_game_count >= session.requested_game_count
+
+
+def schedule_restart(session: BotSession, now_seconds: float) -> None:
+    if session.requested_game_count is None or has_played_all_games(session):
+        return
+    session.restart_at_seconds = now_seconds + config.GAME_OVER_RESTART_DELAY_SECONDS
+
+
+def restart_game_if_due(session: BotSession, now_seconds: float) -> None:
+    if session.restart_at_seconds is None or now_seconds < session.restart_at_seconds:
+        return
+    if not press_key(session.key_sender, keyboard.Key.space):
+        return
+    time.sleep(config.RESTART_KEY_HOLD_SECONDS)
+    release_all_keys(session.key_sender)
+    session.restart_at_seconds = now_seconds + config.RESTART_RETRY_SECONDS
+
+
 def describe_game_over(final_score: int | None) -> str:
     shown_score = "unknown" if final_score is None else str(final_score)
     return f"Game over. Score {shown_score}. Press space to play again."
@@ -354,9 +389,11 @@ def update_game_over(session: BotSession, gray_strip: np.ndarray, layout: StripL
     ):
         session.is_game_over = True
         log_finished_game(session, GameEnding.DIED)
+        schedule_restart(session, time.perf_counter())
         return
     if session.game_progress.is_game_running:
         session.is_game_over = False
+        session.restart_at_seconds = None
 
 
 def choose_status(session: BotSession, is_dino_visible: bool) -> str:
@@ -423,6 +460,7 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
 def run_one_frame(session: BotSession) -> bool:
     now_seconds = time.perf_counter()
     release_keys_if_unfocused(session.key_sender)
+    restart_game_if_due(session, now_seconds)
     refresh_window_tracking(session, now_seconds)
     if is_window_settling(session.tracker):
         show_status(session, "Window moving; will recalibrate when it stops", session.fps_counter.smoothed_fps)
@@ -485,7 +523,7 @@ def time_next_frame(session: BotSession) -> None:
 
 def run_until_quit(session: BotSession, quit_requested: threading.Event) -> None:
     try:
-        while not quit_requested.is_set():
+        while not quit_requested.is_set() and not has_played_all_games(session):
             time_next_frame(session)
             has_captured_strip = run_one_frame(session)
             if not session.has_overlay_pending_events:
@@ -499,8 +537,9 @@ def run_until_quit(session: BotSession, quit_requested: threading.Event) -> None
         release_all_keys(session.key_sender)
 
 
-def run_bot(window: WindowInfo, template: np.ndarray) -> None:
+def run_bot(window: WindowInfo, template: np.ndarray, requested_game_count: int | None = None) -> None:
     session = create_session(window, template)
+    session.requested_game_count = requested_game_count
     quit_requested = threading.Event()
     install_quit_signal_handlers(quit_requested)
     hotkey_listener = start_quit_hotkey_listener(quit_requested)
@@ -510,11 +549,27 @@ def run_bot(window: WindowInfo, template: np.ndarray) -> None:
     finally:
         if session.game_progress.is_game_running:
             log_finished_game(session, GameEnding.STOPPED)
+        if requested_game_count is not None:
+            print(format_games_summary(session.run_log))
         hotkey_listener.stop()
         cv2.destroyAllWindows()
 
 
-def main() -> int:
+def parse_game_count(text: str) -> int:
+    game_count = int(text)
+    if game_count < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return game_count
+
+
+def parse_arguments(arguments: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Play the Chrome dinosaur game using screen capture only.")
+    parser.add_argument("--games", type=parse_game_count, help="play this many games, restarting after each game over, then exit")
+    return parser.parse_args(arguments)
+
+
+def main(command_line: list[str] | None = None) -> int:
+    arguments = parse_arguments(command_line)
     if not is_session_supported_or_report():
         return config.EXIT_CODE_UNSUPPORTED_SESSION
     try:
@@ -526,7 +581,7 @@ def main() -> int:
     if chosen_window is None:
         return config.EXIT_CODE_SUCCESS
     try:
-        run_bot(chosen_window, template)
+        run_bot(chosen_window, template, arguments.games)
     except WindowClosedError as error:
         print(error)
     except KeyboardInterrupt:

@@ -118,6 +118,7 @@ If there is no GitHub remote or `gh` is not signed in, stop and tell me.
 - Press down mid-jump to land faster when useful.
 - Send keys only while the chosen window is focused.
 - Provide a quit hotkey and release all keys on exit.
+- Restart after a game over only when asked to with `--games`.
 
 **Debug and logging**
 - Show the dino box, scan area, obstacles, speed, time to collision, and FPS, without covering the captured area.

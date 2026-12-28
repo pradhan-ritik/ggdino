@@ -15,6 +15,7 @@ from run_log import (
     RunLog,
     finish_game,
     finish_stage,
+    format_games_summary,
     record_game_frame,
     record_if_slow,
     start_next_frame,
@@ -116,3 +117,13 @@ def test_frame_stages_add_up_to_the_whole_frame() -> None:
     assert timing is not None
     assert set(timing.seconds_by_stage) == set(FrameStage)
     assert sum(timing.seconds_by_stage.values()) <= timing.total_seconds
+
+
+def test_summary_averages_only_known_scores(tmp_path: Path) -> None:
+    run_log = RunLog(tmp_path)
+    for score in (100, None, 301):
+        record_frames(run_log, 61)
+        finish_game(run_log, make_result(score=score))
+    summary = format_games_summary(run_log)
+    assert "Game 2: score unknown, died after 1 s" in summary
+    assert "Average score over 2 games with a known score: 200" in summary

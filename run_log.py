@@ -1,6 +1,7 @@
 import csv
 import os
 import resource
+import statistics
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -77,15 +78,25 @@ class GameResult:
     pixels_per_game_unit: float | None
 
 
+@dataclass(frozen=True)
+class FinishedGame:
+    result: GameResult
+    survival_seconds: float
+
+
 @dataclass
 class RunLog:
     directory: Path
-    finished_game_count: int = 0
+    finished_games: list[FinishedGame] = field(default_factory=list)
     first_frame_seconds: float | None = None
     frame_count: int = 0
     frames: deque[FrameRecord] = field(default_factory=lambda: deque(maxlen=config.LOGGED_DECISION_COUNT))
     slow_frames: deque[SlowFrame] = field(default_factory=lambda: deque(maxlen=config.LOGGED_SLOW_FRAME_COUNT))
     strips: deque[SavedStrip] = field(default_factory=lambda: deque(maxlen=config.LOGGED_STRIP_COUNT))
+
+    @property
+    def finished_game_count(self) -> int:
+        return len(self.finished_games)
 
 
 MILLISECONDS_PER_SECOND = 1000
@@ -277,10 +288,25 @@ def forget_current_game(run_log: RunLog) -> None:
 def finish_game(run_log: RunLog, result: GameResult) -> None:
     if not run_log.frames:
         return
-    run_log.finished_game_count += 1
+    run_log.finished_games.append(FinishedGame(result, measure_survival_seconds(run_log)))
     run_log.directory.mkdir(parents=True, exist_ok=True)
     append_csv_row(run_log.directory / config.SUMMARY_FILE_NAME, SUMMARY_COLUMNS, build_summary_row(run_log, result))
     save_slow_frames(run_log)
     if result.ending == GameEnding.DIED:
         save_death_details(run_log, run_log.directory / f"game_{run_log.finished_game_count:03d}")
     forget_current_game(run_log)
+
+
+def describe_finished_game(game_number: int, game: FinishedGame) -> str:
+    return f"Game {game_number}: score {format_optional(game.result.score)}, {game.result.ending.value} after {game.survival_seconds:.0f} s"
+
+
+def format_games_summary(run_log: RunLog) -> str:
+    if not run_log.finished_games:
+        return "No games were finished."
+    lines = [describe_finished_game(number, game) for number, game in enumerate(run_log.finished_games, start=1)]
+    known_scores = [game.result.score for game in run_log.finished_games if game.result.score is not None]
+    if known_scores:
+        lines.append(f"Average score over {len(known_scores)} games with a known score: {statistics.mean(known_scores):.0f}")
+    lines.append(f"Logs: {run_log.directory}")
+    return "\n".join(lines)
