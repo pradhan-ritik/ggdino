@@ -8,6 +8,8 @@ CACTUS_SIZES = [(15, 27), (32, 27), (48, 27), (23, 42), (48, 42), (73, 42)]
 SPEEDS = [340, 430, 600, 780]
 FRAME_SECONDS = 1 / 60
 SLOWEST_EXTRA_LATENCY_SECONDS = 0.05
+STALLED_TAKEOFF_SECONDS = 0.1
+TOP_SPEED = 780
 CLEARED_AFTER_PRESS_SECONDS = config.INPUT_LATENCY_SECONDS + config.SECONDS_FROM_TAKEOFF_TO_CLEAR_LARGE_CACTUS
 FALLEN_AFTER_PRESS_SECONDS = config.INPUT_LATENCY_SECONDS + config.SECONDS_FROM_TAKEOFF_TO_FALL_BELOW_LARGE_CACTUS
 
@@ -60,3 +62,9 @@ def test_back_to_back_cacti_are_jumped_once_the_dino_lands() -> None:
     passing_and_next = [make_obstacle(0, width_game_units=5), make_obstacle(40)]
     assert not should_jump(passing_and_next, 340, is_dino_on_ground=False)
     assert should_jump(passing_and_next, 340, is_dino_on_ground=True)
+
+
+@pytest.mark.parametrize("width, height", CACTUS_SIZES)
+def test_top_speed_jump_survives_a_stalled_takeoff(width: float, height: float) -> None:
+    distance = find_jump_distance(width, height, TOP_SPEED)
+    assert distance / TOP_SPEED >= CLEARED_AFTER_PRESS_SECONDS + STALLED_TAKEOFF_SECONDS
