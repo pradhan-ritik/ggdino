@@ -33,6 +33,7 @@ from game_over import (
     load_score_digit_templates,
     read_score,
 )
+from run_log import FrameRecord, GameEnding, GameResult, RunLog, create_run_log, finish_game, record_game_frame
 from screen_capture import capture_region, create_screen_grabber
 from vision import (
     ObstacleSpeeds,
@@ -98,6 +99,7 @@ class BotSession:
     is_game_over: bool = False
     score_digit_templates: list[np.ndarray] = field(default_factory=load_score_digit_templates)
     final_score: int | None = None
+    run_log: RunLog = field(default_factory=create_run_log)
 
 
 def read_session_type() -> str:
@@ -311,19 +313,33 @@ def read_final_score(session: BotSession, calibrated_view: CalibratedView) -> in
     return read_score(gray_window, window_layout, session.score_digit_templates)
 
 
+def log_finished_game(session: BotSession, ending: GameEnding) -> None:
+    calibrated_view = session.calibrated_view
+    session.final_score = None if calibrated_view is None else read_final_score(session, calibrated_view)
+    geometry = session.tracker.geometry
+    result = GameResult(
+        ending=ending,
+        score=session.final_score,
+        window_width_pixels=geometry.width_pixels,
+        window_height_pixels=geometry.height_pixels,
+        pixels_per_game_unit=None if calibrated_view is None else calibrated_view.calibration.pixels_per_game_unit,
+    )
+    finish_game(session.run_log, result)
+
+
 def describe_game_over(final_score: int | None) -> str:
     shown_score = "unknown" if final_score is None else str(final_score)
     return f"Game over. Score {shown_score}. Press space to play again."
 
 
-def update_game_over(session: BotSession, calibrated_view: CalibratedView, gray_strip: np.ndarray, layout: StripLayout, are_obstacles_moving: bool) -> None:
+def update_game_over(session: BotSession, gray_strip: np.ndarray, layout: StripLayout, are_obstacles_moving: bool) -> None:
     if has_game_just_ended(
         session.game_progress,
         are_obstacles_moving,
         lambda: is_game_over_text_visible(gray_strip, layout, session.game_over_text_template),
     ):
         session.is_game_over = True
-        session.final_score = read_final_score(session, calibrated_view)
+        log_finished_game(session, GameEnding.DIED)
         return
     if session.game_progress.is_game_running:
         session.is_game_over = False
@@ -359,7 +375,7 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
     speed_game_units_per_second = read_obstacle_speed(session.obstacle_speeds, next_threat, captured_seconds)
     is_dino_visible = check_dino_still_in_place(session, calibrated_view, strip_image, layout.dino_box, now_seconds)
     are_obstacles_moving = is_any_obstacle_moving(session.obstacle_speeds, captured_seconds)
-    update_game_over(session, calibrated_view, gray_strip, layout, are_obstacles_moving)
+    update_game_over(session, gray_strip, layout, are_obstacles_moving)
     game_view = GameView(
         obstacles=obstacles,
         speed_game_units_per_second=speed_game_units_per_second,
@@ -367,6 +383,9 @@ def play_calibrated_frame(session: BotSession, calibrated_view: CalibratedView, 
         is_dino_in_place=is_dino_visible,
     )
     action = play_frame(session.key_sender, session.movement_state, game_view, time.perf_counter())
+    if session.game_progress.is_game_running:
+        frame_record = FrameRecord(captured_seconds, action.value, speed_game_units_per_second, is_dino_visible, obstacles)
+        record_game_frame(session.run_log, frame_record, strip_image)
     if has_dino_been_missing_too_long(session.dino_missing_since_seconds, now_seconds):
         forget_calibration(session)
     if not claim_overlay_refresh(session):
@@ -462,6 +481,8 @@ def run_bot(window: WindowInfo, template: np.ndarray) -> None:
     try:
         run_until_quit(session, quit_requested)
     finally:
+        if session.game_progress.is_game_running:
+            log_finished_game(session, GameEnding.STOPPED)
         hotkey_listener.stop()
         cv2.destroyAllWindows()
 
