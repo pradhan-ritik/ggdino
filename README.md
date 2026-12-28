@@ -67,6 +67,14 @@ When no obstacle is moving, the bot looks for the "GAME OVER" text above the din
 
 The final score is read once, from a capture of the whole window. The current score is drawn in the sprite's own gray and the HI score is dimmer, so keeping only the sprite's gray leaves out the HI score. Each digit is compared with `assets/score_digits_template.png`, real digits at two pixels per game unit. If any digit is unclear, for example behind a cloud or while the score blinks at each hundred, the score is reported as unknown. Below about 1.1 pixels per game unit the digits are often too small to read.
 
+## Run logs
+
+Each time the bot runs, it saves its games to `runs/<date and time>/`, which git ignores. `games.csv` gets one row per game: how it ended (`died`, or `stopped` if you quit mid-game), score, survival time, average FPS, window size, and scale. Survival time counts from the first moving obstacle, a few seconds after the run starts.
+
+Survival time does not convert to a score. In measured games, the first game after opening Chrome sped up about twice as fast as later ones, so it scored more in the same time.
+
+After a death, `game_<number>/` also holds the last 30 captured strips, at most 60 a second, and `decisions.csv` with the last 600 frames: action, speed, obstacles, and which image shows them. Everything stays in memory during play and is written only after the game has ended.
+
 ## Input latency and jump timing
 
 Measure them on your machine with:
