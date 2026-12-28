@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from calibration import PixelBox, compute_scan_area, convert_to_gray
-from game_over import GameProgress, has_game_just_ended, is_game_over_text_visible, load_game_over_text_template
+from game_over import GameProgress, has_game_just_ended, is_game_over_text_visible, load_game_over_text_template, load_score_digit_templates, read_score
 from vision import StripLayout
 
 FIXTURES_DIRECTORY = Path(__file__).parent / "fixtures"
@@ -16,14 +16,31 @@ DINO_BOX_AND_SCALE_BY_PAGE_SIZE = {
     (330, 700): (PixelBox(36, 237, 65, 71), 1.511),
     (522, 656): (PixelBox(0, 181, 52, 56), 1.191),
 }
-GAME_OVER_FIXTURES = sorted(path.name for path in FIXTURES_DIRECTORY.glob("*game_over*.png"))
-RUNNING_FIXTURES = sorted(path.name for path in FIXTURES_DIRECTORY.glob("*.png") if "game_over" not in path.name)
+NIGHT_SCORE_FIXTURE = "real_night_score_02128_2_00_px_per_unit.png"
+GAME_OVER_FIXTURES = sorted([NIGHT_SCORE_FIXTURE] + [path.name for path in FIXTURES_DIRECTORY.glob("*game_over*.png")])
+RUNNING_FIXTURES = sorted(path.name for path in FIXTURES_DIRECTORY.glob("*.png") if path.name not in GAME_OVER_FIXTURES)
+LAST_DIGIT_LOWER_HALF = PixelBox(1150, 123, 30, 20)
+SCORE_BY_FIXTURE = {
+    "dark_theme_game_over_1_19_px_per_unit.png": 152,
+    "dark_theme_game_over_2_02_px_per_unit.png": 164,
+    "dark_theme_game_over_bird_2_00_px_per_unit.png": 376,
+    "dark_theme_game_over_window_1156px_wide.png": 48,
+    "real_fade_game_over_background_240_2_00_px_per_unit.png": 712,
+    "real_night_game_over_cactus_clouds_over_text_2_00_px_per_unit.png": 739,
+    "real_night_game_over_cloud_over_text_1_51_px_per_unit.png": 743,
+    "dark_theme_score_03196_2_00_px_per_unit.png": 3196,
+    "dark_theme_running_with_score_window_1156px_wide.png": 38,
+    NIGHT_SCORE_FIXTURE: 2128,
+}
+
+
+def make_layout(gray_frame: np.ndarray) -> StripLayout:
+    dino_box, pixels_per_game_unit = DINO_BOX_AND_SCALE_BY_PAGE_SIZE[gray_frame.shape]
+    return StripLayout(dino_box, compute_scan_area(dino_box, pixels_per_game_unit, gray_frame.shape), pixels_per_game_unit)
 
 
 def is_text_visible_in(gray_frame: np.ndarray) -> bool:
-    dino_box, pixels_per_game_unit = DINO_BOX_AND_SCALE_BY_PAGE_SIZE[gray_frame.shape]
-    layout = StripLayout(dino_box, compute_scan_area(dino_box, pixels_per_game_unit, gray_frame.shape), pixels_per_game_unit)
-    return is_game_over_text_visible(gray_frame, layout, load_game_over_text_template())
+    return is_game_over_text_visible(gray_frame, make_layout(gray_frame), load_game_over_text_template())
 
 
 def load_gray_frame(file_name: str) -> np.ndarray:
@@ -71,3 +88,23 @@ def test_gap_between_obstacles_is_not_game_over() -> None:
 
 def test_game_that_ended_before_the_bot_started_is_not_reported() -> None:
     assert count_game_overs([STILL_WITH_TEXT, STILL_WITH_TEXT]) == 0
+
+
+@pytest.mark.parametrize("is_inverted", [False, True])
+@pytest.mark.parametrize("file_name", sorted(SCORE_BY_FIXTURE))
+def test_score_is_read_exactly(file_name: str, is_inverted: bool) -> None:
+    gray_frame = load_gray_frame(file_name)
+    shown_frame = 255 - gray_frame if is_inverted else gray_frame
+    assert read_score(shown_frame, make_layout(shown_frame), load_score_digit_templates()) == SCORE_BY_FIXTURE[file_name]
+
+
+def test_high_score_is_not_read_when_the_score_has_blinked_off() -> None:
+    gray_frame = load_gray_frame("dark_theme_score_blinked_off_2_00_px_per_unit.png")
+    assert read_score(gray_frame, make_layout(gray_frame), load_score_digit_templates()) is None
+
+
+def test_covered_digit_makes_the_score_unknown() -> None:
+    gray_frame = load_gray_frame(NIGHT_SCORE_FIXTURE)
+    covered_frame = gray_frame.copy()
+    covered_frame[LAST_DIGIT_LOWER_HALF.top : LAST_DIGIT_LOWER_HALF.bottom, LAST_DIGIT_LOWER_HALF.left : LAST_DIGIT_LOWER_HALF.right] = 255
+    assert read_score(covered_frame, make_layout(gray_frame), load_score_digit_templates()) is None
