@@ -73,6 +73,8 @@ Each time the bot runs, it saves its games to `runs/<date and time>/`, which git
 
 Survival time does not convert to a score. In measured games, the first game after opening Chrome sped up about twice as fast as later ones, so it scored more in the same time.
 
+`slow_frames.csv` lists every frame of a game that took over 40 ms, with the time spent in each stage: window check, calibration, capture, detection, keys, and debug window. Compare `frame_milliseconds` with `processor_milliseconds`: when the frame took far longer than the processor time the bot used, the bot was waiting for the rest of the system, not doing work.
+
 After a death, `game_<number>/` also holds the last 30 captured strips, at most 60 a second, and `decisions.csv` with the last 600 frames: action, speed, obstacles, and which image shows them. Everything stays in memory during play and is written only after the game has ended.
 
 ## Input latency and jump timing

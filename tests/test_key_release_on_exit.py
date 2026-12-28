@@ -9,7 +9,9 @@ from pynput.keyboard import Key
 
 import main
 from control import KeySender, press_key
+from game_over import GameProgress
 from key_sender_fakes import FocusSwitch, RecordingKeyboard
+from run_log import FrameTimer
 
 PRESS_THEN_RELEASE = [("press", Key.down), ("release", Key.down)]
 
@@ -25,7 +27,9 @@ def restore_signal_handlers() -> Iterator[None]:
 def run_with_key_held(monkeypatch: pytest.MonkeyPatch, quit_requested: threading.Event, end_frame: Callable[[], None]) -> RecordingKeyboard:
     recording_keyboard = RecordingKeyboard()
     key_sender = KeySender(is_game_focused=FocusSwitch(), keyboard_controller=recording_keyboard)
-    session = SimpleNamespace(key_sender=key_sender, has_overlay_pending_events=False)
+    session = SimpleNamespace(
+        key_sender=key_sender, has_overlay_pending_events=False, frame_timer=FrameTimer(), game_progress=GameProgress()
+    )
 
     def hold_key_then_end_frame(_: object) -> bool:
         press_key(key_sender, Key.down)

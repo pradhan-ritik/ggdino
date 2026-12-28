@@ -5,6 +5,7 @@ import pytest
 import config
 import main
 from debug_overlay import FpsCounter
+from run_log import FrameTimer
 from window import WindowGeometry
 
 
@@ -22,6 +23,7 @@ def test_debug_window_is_cleared_before_calibrating_again(monkeypatch: pytest.Mo
         key_sender=None,
         tracker=SimpleNamespace(geometry=WindowGeometry(0, 0, 1200, 700)),
         fps_counter=FpsCounter(),
+        frame_timer=FrameTimer(),
         calibrated_view=None,
         last_calibration_attempt_seconds=None,
         is_game_drawn_on_overlay=True,
