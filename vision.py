@@ -29,8 +29,8 @@ def build_obstacle_mask(gray_strip: np.ndarray) -> np.ndarray:
     return np.where(contrast > threshold, 255, 0).astype(np.uint8)
 
 
-def sample_sprite_level(dino_column: np.ndarray, background_level: int) -> int | None:
-    level_counts = np.bincount(dino_column.ravel(), minlength=256)
+def sample_sprite_level(gray_rows: np.ndarray, background_level: int) -> int | None:
+    level_counts = np.bincount(gray_rows.ravel(), minlength=256)
     lowest_background_level = max(0, background_level - config.BACKGROUND_LEVEL_TOLERANCE)
     level_counts[lowest_background_level : background_level + config.BACKGROUND_LEVEL_TOLERANCE + 1] = 0
     if not level_counts.any():
@@ -68,14 +68,16 @@ def compute_obstacle_band(layout: StripLayout) -> PixelBox | None:
     )
 
 
-def crop_dino_column(gray_strip: np.ndarray, layout: StripLayout) -> np.ndarray:
-    dino_column = PixelBox(left=layout.dino_box.left, top=layout.scan_area.top, width=layout.dino_box.width, height=layout.scan_area.height)
-    return crop(gray_strip, dino_column)
+def sample_standing_dino_rows(gray_strip: np.ndarray, layout: StripLayout) -> np.ndarray:
+    rows_at_dino_height = PixelBox(
+        left=layout.scan_area.left, top=layout.dino_box.top, width=layout.scan_area.width, height=layout.dino_box.height
+    )
+    return crop(gray_strip, rows_at_dino_height)[:, :: config.BACKGROUND_SAMPLE_STEP_PIXELS]
 
 
 def build_obstacle_band_mask(gray_strip: np.ndarray, obstacle_band: PixelBox, layout: StripLayout) -> np.ndarray:
     background_level = sample_background_level(gray_strip)
-    sprite_level = sample_sprite_level(crop_dino_column(gray_strip, layout), background_level)
+    sprite_level = sample_sprite_level(sample_standing_dino_rows(gray_strip, layout), background_level)
     if sprite_level is None:
         return crop(build_obstacle_mask(gray_strip), obstacle_band)
     return build_sprite_mask(crop(gray_strip, obstacle_band), sprite_level, background_level)
