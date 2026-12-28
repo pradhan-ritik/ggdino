@@ -51,7 +51,13 @@ The bot jumps cacti and low birds, ducks under mid birds until they have passed,
 
 Once the dino has cleared an obstacle, the bot presses down to land sooner, so it is ready for the next one.
 
-Start each run yourself with space, with the game window focused. The bot then plays. It only jumps at obstacles it has seen moving, so it does not restart the game after a crash.
+Start each run yourself with space, with the game window focused. The bot then plays. It only jumps at obstacles it has seen moving, so it does not restart the game after a crash unless you ask it to:
+
+```sh
+.venv/bin/python main.py --games 10
+```
+
+This plays 10 games and prints their scores. You still start the first game. The bot restarts after each game over, only while the game window is focused, and quits after the last game. Esc still quits at any time.
 
 Detection runs on every captured strip, but the debug window redraws at most 20 times a second, because drawing it and letting OpenCV process window events can take longer than the detection itself. The FPS in the panel counts detection frames. In a 1200 x 700 window detection ran at about 350 fps on one machine and about 120 fps on a slower one, where redrawing 60 times a second cut it to about 50.
 

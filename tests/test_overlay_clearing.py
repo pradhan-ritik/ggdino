@@ -24,6 +24,7 @@ def test_debug_window_is_cleared_before_calibrating_again(monkeypatch: pytest.Mo
         tracker=SimpleNamespace(geometry=WindowGeometry(0, 0, 1200, 700)),
         fps_counter=FpsCounter(),
         frame_timer=FrameTimer(),
+        restart_at_seconds=None,
         calibrated_view=None,
         last_calibration_attempt_seconds=None,
         is_game_drawn_on_overlay=True,

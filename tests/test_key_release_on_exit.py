@@ -28,7 +28,7 @@ def run_with_key_held(monkeypatch: pytest.MonkeyPatch, quit_requested: threading
     recording_keyboard = RecordingKeyboard()
     key_sender = KeySender(is_game_focused=FocusSwitch(), keyboard_controller=recording_keyboard)
     session = SimpleNamespace(
-        key_sender=key_sender, has_overlay_pending_events=False, frame_timer=FrameTimer(), game_progress=GameProgress()
+        key_sender=key_sender, has_overlay_pending_events=False, frame_timer=FrameTimer(), game_progress=GameProgress(), requested_game_count=None
     )
 
     def hold_key_then_end_frame(_: object) -> bool:
