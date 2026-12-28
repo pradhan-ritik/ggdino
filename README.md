@@ -71,7 +71,7 @@ Calibration only accepts a dino that matches the template with confidence 0.87 o
 
 When no obstacle is moving, the bot looks for the "GAME OVER" text above the dino's track and compares it with `assets/game_over_text_template.png`, a crop of the real text at one pixel per game unit. On real frames the text matches at 0.83 or higher and everything else at 0.16 or lower, so the threshold is 0.6. The restart button is not used, because it is animated. A new game counts as started only when obstacles move and the text is gone, so the animation cannot be reported as a second game over.
 
-The final score is read once, from a capture of the whole window. The current score is drawn in the sprite's own gray and the HI score is dimmer, so keeping only the sprite's gray leaves out the HI score. Each digit is compared with `assets/score_digits_template.png`, real digits at two pixels per game unit. If any digit is unclear, for example behind a cloud or while the score blinks at each hundred, the score is reported as unknown. Below about 1.1 pixels per game unit the digits are often too small to read.
+The final score is read once, from a capture of the whole window. Only the area at the right edge of the game where the current score is drawn is read, so the HI score to its left is never taken for it. Pixels count by how close they are to the sprites' gray. Each digit is compared with `assets/score_digits_template.png`, real digits at two pixels per game unit. If any digit is unclear, for example behind a cloud or while the score blinks at each hundred, the score is reported as unknown.
 
 ## Run logs
 
@@ -161,6 +161,9 @@ Open `chrome://dino` in the Chrome window inside Xephyr, then follow the prompts
 | `real_night_strip_moon_level_*_above_dino_2_00_px_per_unit.png` | 1162 x 224 | 2.000 | Captured strips before a crash: a full moon fading in above the dino, two small cacti |
 | `real_night_strip_*_1_51_px_per_unit.png` | 670 x 169 | 1.511 | Captured strips before two crashes in a 700 px window: clouds and the moon near a large cactus or a mid bird |
 | `real_night_strip_cloud_near_low_bird_1_30_px_per_unit.png` | 578 x 146 | 1.298 | Captured strip in a 600 px window: a cloud near a low bird |
+| `real_fade_score_05600_background_222_1_30_px_per_unit.png` | 600 x 312 | 1.298 | Fade to night with score 05600, when the HI score 11427 is nearly the same gray |
+| `dark_theme_score_05299_1_30_px_per_unit.png` | 600 x 312 | 1.298 | Running in a 600 px window, score 05299 |
+| `dark_theme_score_blinked_off_1_30_px_per_unit.png` | 600 x 312 | 1.298 | Running in a 600 px window, score blinked off with the HI score 11427 showing |
 
 Measured cactus sizes, counting the light body and not the black outline, from the top of the ground line: a small cactus is about 15 game units wide and 27 tall, a large one about 23 wide and 42 tall. Groups are about 32, 48, or 73 wide. The ground line is 7 units above the dino's bottom edge, and the ground bumps reach 4.5 units above the ground line.
 

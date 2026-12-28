@@ -17,6 +17,7 @@ DINO_BOX_AND_SCALE_BY_PAGE_SIZE = {
     (224, 1162): (PixelBox(12, 118, 88, 94), 2.0),
     (169, 670): (PixelBox(9, 89, 65, 71), 1.511),
     (146, 578): (PixelBox(8, 77, 57, 61), 1.298),
+    (312, 600): (PixelBox(30, 211, 57, 61), 1.298),
     (522, 656): (PixelBox(0, 181, 52, 56), 1.191),
 }
 NIGHT_SCORE_FIXTURE = "real_night_score_02128_2_00_px_per_unit.png"
@@ -33,6 +34,8 @@ SCORE_BY_FIXTURE = {
     "real_night_game_over_cloud_over_text_1_51_px_per_unit.png": 743,
     "dark_theme_score_03196_2_00_px_per_unit.png": 3196,
     "dark_theme_running_with_score_window_1156px_wide.png": 38,
+    "dark_theme_score_05299_1_30_px_per_unit.png": 5299,
+    "real_fade_score_05600_background_222_1_30_px_per_unit.png": 5600,
     NIGHT_SCORE_FIXTURE: 2128,
 }
 
@@ -101,8 +104,9 @@ def test_score_is_read_exactly(file_name: str, is_inverted: bool) -> None:
     assert read_score(shown_frame, make_layout(shown_frame), load_score_digit_templates()) == SCORE_BY_FIXTURE[file_name]
 
 
-def test_high_score_is_not_read_when_the_score_has_blinked_off() -> None:
-    gray_frame = load_gray_frame("dark_theme_score_blinked_off_2_00_px_per_unit.png")
+@pytest.mark.parametrize("scale_name", ["1_30", "2_00"])
+def test_high_score_is_not_read_when_the_score_has_blinked_off(scale_name: str) -> None:
+    gray_frame = load_gray_frame(f"dark_theme_score_blinked_off_{scale_name}_px_per_unit.png")
     assert read_score(gray_frame, make_layout(gray_frame), load_score_digit_templates()) is None
 
 
