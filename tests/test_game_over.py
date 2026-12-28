@@ -15,6 +15,8 @@ DINO_BOX_AND_SCALE_BY_PAGE_SIZE = {
     (522, 1112): (PixelBox(0, 258, 87, 95), 2.021),
     (330, 700): (PixelBox(36, 237, 65, 71), 1.511),
     (224, 1162): (PixelBox(12, 118, 88, 94), 2.0),
+    (169, 670): (PixelBox(9, 89, 65, 71), 1.511),
+    (146, 578): (PixelBox(8, 77, 57, 61), 1.298),
     (522, 656): (PixelBox(0, 181, 52, 56), 1.191),
 }
 NIGHT_SCORE_FIXTURE = "real_night_score_02128_2_00_px_per_unit.png"
