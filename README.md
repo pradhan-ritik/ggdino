@@ -71,6 +71,8 @@ Calibration only accepts a dino that matches the template with confidence 0.87 o
 
 When no obstacle is moving, the bot looks for the "GAME OVER" text above the dino's track and compares it with `assets/game_over_text_template.png`, a crop of the real text at one pixel per game unit. On real frames the text matches at 0.83 or higher and everything else at 0.16 or lower, so the threshold is 0.6. The restart button is not used, because it is animated. A new game counts as started only when obstacles move and the text is gone, so the animation cannot be reported as a second game over.
 
+The measured scale can be a few percent off, so the text and the score are both looked for at five scales from 4% below to 4% above it.
+
 The final score is read once, from a capture of the whole window. Only the area at the right edge of the game where the current score is drawn is read, so the HI score to its left is never taken for it. Pixels count by how close they are to the sprites' gray. Each digit is compared with `assets/score_digits_template.png`, real digits at two pixels per game unit. If any digit is unclear, for example behind a cloud or while the score blinks at each hundred, the score is reported as unknown.
 
 ## Run logs
@@ -82,6 +84,20 @@ Survival time does not convert to a score. In measured games, the first game aft
 `slow_frames.csv` lists every frame of a game that took over 40 ms, with the time spent in each stage: window check, calibration, capture, detection, keys, and debug window. Compare `frame_milliseconds` with `processor_milliseconds`: when the frame took far longer than the processor time the bot used, the bot was waiting for the rest of the system, not doing work.
 
 After a death, `game_<number>/` also holds the last 30 captured strips, at most 60 a second, and `decisions.csv` with the last 600 frames: action, speed, obstacles, and which image shows them. Everything stays in memory during play and is written only after the game has ended.
+
+## Results
+
+The goal is an average score of 2,000 or more over 10 games. These games were played on a real X11 desktop, in Chrome's dark theme. Every game was ended on purpose after 10 minutes with the dino still alive, so the scores are minimums.
+
+| Window width | Date | Scores | Average |
+| --- | --- | --- | --- |
+| 1200 px | 2026-12-27 | 11468, 11148, 11148, 11147, 11147, 11148, 11147, 11148, 11148, 11148 | 11180 |
+| 700 px | 2026-12-27 | 11469 | |
+| 700 px | 2026-12-30 | 11486, 11149, 11164 | 11266 |
+
+The first 700 px run was meant to be three games but got stuck after one: the measured scale was about 3% too large, so the bot missed the GAME OVER text and never restarted. That was fixed, and all three games were played again. The 1200 px games were played before that fix.
+
+The first game after opening Chrome scores more in the same time because it speeds up faster.
 
 ## Input latency and jump timing
 
