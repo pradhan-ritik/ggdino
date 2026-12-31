@@ -51,15 +51,22 @@ def resize_to_scale(image: np.ndarray, pixels_per_game_unit: float, target_pixel
     return cv2.resize(image, (width_pixels, height_pixels), interpolation=cv2.INTER_AREA)
 
 
+def list_possible_scales(measured_pixels_per_game_unit: float) -> list[float]:
+    return [measured_pixels_per_game_unit * correction_ratio for correction_ratio in config.SCALE_CORRECTION_RATIOS]
+
+
 def measure_game_over_text_confidence(gray_strip: np.ndarray, layout: StripLayout, text_template: np.ndarray) -> float:
     text_band = compute_text_band(layout, gray_strip.shape)
     text_level = sample_text_level(gray_strip, layout)
     if text_band is None or text_level is None:
         return 0.0
     full_size_mask = build_text_mask(crop(gray_strip, text_band), text_level)
-    text_mask = resize_to_scale(full_size_mask, layout.pixels_per_game_unit, config.GAME_OVER_TEXT_PIXELS_PER_GAME_UNIT)
-    match = find_best_match(text_mask, text_template)
-    return 0.0 if match is None else match.confidence
+    confidences = []
+    for pixels_per_game_unit in list_possible_scales(layout.pixels_per_game_unit):
+        text_mask = resize_to_scale(full_size_mask, pixels_per_game_unit, config.GAME_OVER_TEXT_PIXELS_PER_GAME_UNIT)
+        match = find_best_match(text_mask, text_template)
+        confidences.append(0.0 if match is None else match.confidence)
+    return max(confidences)
 
 
 def is_game_over_text_visible(gray_strip: np.ndarray, layout: StripLayout, text_template: np.ndarray) -> bool:
@@ -159,5 +166,9 @@ def read_score(gray_frame: np.ndarray, layout: StripLayout, digit_templates: lis
     if score_band is None or text_level is None:
         return None
     full_size_mask = weigh_text_pixels(crop(gray_frame, score_band), text_level, sample_background_level(gray_frame))
-    score_mask = resize_to_scale(full_size_mask, layout.pixels_per_game_unit, config.SCORE_DIGIT_PIXELS_PER_GAME_UNIT)
-    return read_score_from_mask(score_mask, digit_templates)
+    for pixels_per_game_unit in list_possible_scales(layout.pixels_per_game_unit):
+        score_mask = resize_to_scale(full_size_mask, pixels_per_game_unit, config.SCORE_DIGIT_PIXELS_PER_GAME_UNIT)
+        score = read_score_from_mask(score_mask, digit_templates)
+        if score is not None:
+            return score
+    return None
