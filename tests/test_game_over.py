@@ -38,6 +38,7 @@ SCORE_BY_FIXTURE = {
     "real_fade_score_05600_background_222_1_30_px_per_unit.png": 5600,
     NIGHT_SCORE_FIXTURE: 2128,
 }
+SCALE_ERROR_RATIOS = [0.96, 0.97, 1.03, 1.04]
 
 
 def make_layout(gray_frame: np.ndarray) -> StripLayout:
@@ -45,8 +46,16 @@ def make_layout(gray_frame: np.ndarray) -> StripLayout:
     return StripLayout(dino_box, compute_scan_area(dino_box, pixels_per_game_unit, gray_frame.shape), pixels_per_game_unit)
 
 
-def is_text_visible_in(gray_frame: np.ndarray) -> bool:
-    return is_game_over_text_visible(gray_frame, make_layout(gray_frame), load_game_over_text_template())
+def make_layout_with_scale_error(gray_frame: np.ndarray, scale_error_ratio: float) -> StripLayout:
+    dino_box, pixels_per_game_unit = DINO_BOX_AND_SCALE_BY_PAGE_SIZE[gray_frame.shape]
+    wrong_height_pixels = round(dino_box.height * scale_error_ratio)
+    wrong_dino_box = PixelBox(dino_box.left, dino_box.bottom - wrong_height_pixels, round(dino_box.width * scale_error_ratio), wrong_height_pixels)
+    wrong_pixels_per_game_unit = pixels_per_game_unit * scale_error_ratio
+    return StripLayout(wrong_dino_box, compute_scan_area(wrong_dino_box, wrong_pixels_per_game_unit, gray_frame.shape), wrong_pixels_per_game_unit)
+
+
+def is_text_visible_in(gray_frame: np.ndarray, scale_error_ratio: float = 1.0) -> bool:
+    return is_game_over_text_visible(gray_frame, make_layout_with_scale_error(gray_frame, scale_error_ratio), load_game_over_text_template())
 
 
 def load_gray_frame(file_name: str) -> np.ndarray:
@@ -63,6 +72,18 @@ def test_game_over_text_is_found(file_name: str, is_inverted: bool) -> None:
 @pytest.mark.parametrize("file_name", RUNNING_FIXTURES)
 def test_running_and_start_screens_have_no_game_over_text(file_name: str) -> None:
     assert not is_text_visible_in(load_gray_frame(file_name))
+
+
+@pytest.mark.parametrize("scale_error_ratio", SCALE_ERROR_RATIOS)
+@pytest.mark.parametrize("file_name", GAME_OVER_FIXTURES)
+def test_game_over_text_is_found_when_the_scale_is_slightly_off(file_name: str, scale_error_ratio: float) -> None:
+    assert is_text_visible_in(load_gray_frame(file_name), scale_error_ratio)
+
+
+@pytest.mark.parametrize("scale_error_ratio", SCALE_ERROR_RATIOS)
+@pytest.mark.parametrize("file_name", RUNNING_FIXTURES)
+def test_running_screens_have_no_game_over_text_when_the_scale_is_slightly_off(file_name: str, scale_error_ratio: float) -> None:
+    assert not is_text_visible_in(load_gray_frame(file_name), scale_error_ratio)
 
 
 def count_game_overs(frames: list[tuple[bool, bool]]) -> int:
@@ -102,6 +123,14 @@ def test_score_is_read_exactly(file_name: str, is_inverted: bool) -> None:
     gray_frame = load_gray_frame(file_name)
     shown_frame = 255 - gray_frame if is_inverted else gray_frame
     assert read_score(shown_frame, make_layout(shown_frame), load_score_digit_templates()) == SCORE_BY_FIXTURE[file_name]
+
+
+@pytest.mark.parametrize("scale_error_ratio", SCALE_ERROR_RATIOS)
+@pytest.mark.parametrize("file_name", sorted(SCORE_BY_FIXTURE))
+def test_score_is_read_exactly_when_the_scale_is_slightly_off(file_name: str, scale_error_ratio: float) -> None:
+    gray_frame = load_gray_frame(file_name)
+    layout = make_layout_with_scale_error(gray_frame, scale_error_ratio)
+    assert read_score(gray_frame, layout, load_score_digit_templates()) == SCORE_BY_FIXTURE[file_name]
 
 
 @pytest.mark.parametrize("scale_name", ["1_30", "2_00"])
